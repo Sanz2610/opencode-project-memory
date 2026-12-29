@@ -1,4 +1,4 @@
-id = "local-project-memory"
+id = "project-memory-panel"
 name = "Project Memory"
 version = "1.5.0"
 contract = "1.22"

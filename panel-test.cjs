@@ -10,8 +10,9 @@ const dest=path.join(tmp,'.config','opencode');
 const env={...process.env,LOCALAPPDATA:tmp,USERPROFILE:tmp,HOME:tmp};
 async function test() {
   install(dest);
-  const gui=path.join(dest,'plugins/project-memory/gui');
+  const gui=path.join(dest,'plugins/project-memory-panel');
   const spec=fs.readFileSync(path.join(gui,'plugin.toml'),'utf8');
+  assert.match(spec,/^id = "project-memory-panel"/);
   assert.match(spec,/capabilities = \["process"\]/);
   const root=path.join(tmp,'Ứng dụng & test');
   fs.mkdirSync(root);

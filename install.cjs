@@ -9,7 +9,8 @@ const files = [
   ...['memo-recall','memo-save','memo-review'].map(id=>`skills/${id}/SKILL.md`),
   ...['checkpoint','memo-review','recall','remember'].map(id=>`commands/${id}.md`),
   'skills/memo-recall/panel.cjs',
-  ...['drafts.cjs','gui/init.js','gui/plugin.toml','index.js','package.json'].map(f=>`plugins/project-memory/${f}`)
+  'plugins/project-memory-panel/init.js','plugins/project-memory-panel/plugin.toml',
+  ...['drafts.cjs','index.js','package.json'].map(f=>`plugins/project-memory/${f}`)
 ];
 const stat = name=>fs.lstatSync(name,{throwIfNoEntry:false});
 function install(target, action='install') {

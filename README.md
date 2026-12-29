@@ -28,22 +28,23 @@ These steps are for both agents and human users. Run them as your regular Window
    cd opencode-project-memory
    ```
 
-2. Review [the installer](install.cjs) and [plugin code](plugins/project-memory). Run each command below, stopping if any step fails:
+2. Review [the installer](install.cjs), [server plugin](plugins/project-memory) and [Desktop panel](plugins/project-memory-panel). Run each command below, stopping if any step fails:
 
    ```powershell
    node release-test.cjs
+   node panel-test.cjs
    node install.cjs
    node install.cjs check
    node auto-test.mjs "$HOME\.config\opencode"
    ```
 
-3. In OpenCode, verify that `local-project-memory` is active and the four commands below are available. OpenCode normally reloads changes automatically. Use `/reload` if needed. If the host doesn't expose plugin status, report which local checks passed and leave runtime activation unverified.
+3. In OpenCode, verify that `local-project-memory` is active and the four commands below are available. Check for the separate `project-memory-panel` entry with GUI support on Desktop. Server discovery alone does not verify that a window has enabled the panel. OpenCode normally reloads changes automatically. Use `/reload` if needed. If the host doesn't expose plugin status, report which local checks passed and leave runtime activation unverified.
 
 The installer checks for conflicting files before copying anything. If it finds a conflict, inspect the differences before proceeding. Installing this project requires no provider changes or Context Mode installation.
 
 ## Desktop dashboard (experimental)
 
-1. In a local project session, open **Project Memory** from the side panel launcher or choose **Project Memory: Open dashboard** in the command palette. The Desktop shortcut is `/project-memory`. If missing, check **Settings → Extensions → Plugins** and reload the GUI plugin. Desktop may ask you to trust its `process` capability.
+1. In a local project session, open **Project Memory** from the side panel launcher (More in narrow windows) or choose **Project Memory: Open dashboard** in the command palette. The Desktop shortcut is `/project-memory`. If missing, check **Settings → Extensions → Plugins** and reload the GUI plugin. Desktop may ask you to trust its `process` capability.
 2. Select **Load settings**. Check the resolved folder and the provider selected in the composer. Verify the provider endpoint independently. To enable automatic recall and edit drafts, choose **Trust current provider** and confirm. Change models and refresh to manage another provider.
 3. **Manual access** is a separate, broader grant. It enables skills, CLI and dashboard note management across **all providers** for that folder. Leave it off if you only want automatic recall. With it enabled, **Browse notes** shows IDs and dates first. Open a note to edit, reconfirm, archive or restore it. New notes use a lowercase hyphenated ID, for example `build-ci`.
 4. Choose **40**, **100** (default) or **200** under Storage. Lowering the limit keeps existing notes searchable and editable. Additions and restores stop until there is space. **Lock all** revokes both grants without deleting notes. Close the panel and start a new chat after revocation.

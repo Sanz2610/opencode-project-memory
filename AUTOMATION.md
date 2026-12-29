@@ -4,6 +4,8 @@
 
 ## How automatic recall works
 
+Version 1.3 requires [project authorization](README.md#authorize-a-project-user-action) before using memory. A provider grant covers automatic hints and drafts. Saving durable notes via skills also requires manual permission.
+
 The plugin runs inside OpenCode. It uses three hooks and makes no separate model requests.
 
 1. **`prompt`** keeps a message ID and a hash in memory. The plugin skips recognized opt-outs and manual memory commands.
@@ -55,7 +57,7 @@ For a persistent control, create an empty file in `%USERPROFILE%\.config\opencod
 | `memo.off` | Disable automatic memory hooks. |
 | `memo.readonly` | Allow automatic recall while suppressing automatic drafts and save reminders. |
 
-Remove the file to re-enable automation. These flags leave existing data intact. Manual commands and independent skill calls still work. A phrase such as “don't use memory” can skip automation for one turn, but natural-language detection is best effort. Use the flags for reliable control. Neither option disables chat history or Context Mode.
+Remove the file to resume permitted automation. These flags leave existing data and separate manual grants intact. A phrase such as “don't use memory” can skip automation for one turn, but natural-language detection is best effort. Neither option disables chat history or Context Mode.
 
 ## Troubleshooting
 

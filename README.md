@@ -9,7 +9,7 @@ Give OpenCode a small, searchable memory for each project. Save decisions as loc
 
 Works with or without [Context Mode](https://github.com/mksglu/context-mode). No `npm install`, database setup, or background model required. Notes included in a request count toward token usage and may reach your model provider.
 
-**Before installing:** [What your provider can see](PRIVACY.md) · [Security and reporting](SECURITY.md). Automatic recall is enabled by default. Manual commands and other tools have separate access paths.
+**New in 1.3:** Memory starts locked for each project, including existing projects after an upgrade. Installation does not authorize access. [What your provider can see](PRIVACY.md) · [Security and reporting](SECURITY.md)
 
 ## Install with an agent
 
@@ -41,11 +41,34 @@ These steps are for both agents and human users. Run them as your regular Window
 
 The installer checks for conflicting files before copying anything. If it finds a conflict, inspect the differences before proceeding. Installing this project requires no provider changes or Context Mode installation.
 
+## Authorize a project (user action)
+
+Agents: leave permissions unchanged. Never run `set` or `lock` on the user's behalf. Tests use an isolated store.
+
+In your own PowerShell terminal, open the exact project directory. Check your provider's ID and endpoint in OpenCode first. Replace `example-provider` with the actual ID, **never an API key**.
+
+```powershell
+$access = "$HOME\.config\opencode\skills\memo-recall\access.cjs"
+node $access status
+node $access set example-provider
+```
+
+This permits automatic hints and draft tracking for that provider ID. The four manual commands and the save skill remain locked. Each `set` replaces all previous grants in the current directory. More options:
+
+| PowerShell command | Effect |
+| --- | --- |
+| `node $access set example-provider second-provider` | Permit automatic hooks for two provider IDs. |
+| `node $access set example-provider --manual` | Also allow manual memory reads and writes **under any provider**. |
+| `node $access set --manual` | Manual access only, under any provider. |
+| `node $access lock` | Revoke both grants. Existing notes remain on disk. |
+
+Manual tools have no verified provider identity. Enable `--manual` only if you trust every model and tool that might receive the results. Grants cover the entire project store. They persist across reinstalls. Start a new conversation after changing providers or revoking access. These controls govern the plugin, not an agent with unrestricted shell or filesystem access.
+
 ## Everyday use
 
 Open the project folder and work as usual. For example:
 
-- **“From now on, use pnpm here because CI checks the lockfile.”** The plugin prompts the current agent to save an explicit project rule. Look for a note ID to confirm it was saved.
+- **“From now on, use pnpm here because CI checks the lockfile.”** With both grants, the plugin prompts the current agent to save an explicit project rule. Look for a note ID to confirm it was saved.
 - **“Update the SQLite migration.”** The plugin looks for relevant notes and includes up to two in the outgoing request.
 - **“Continue where we left off.”** The agent can see a recent checkpoint and up to four recently edited file paths. An edit alone says nothing about whether tests passed.
 

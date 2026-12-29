@@ -19,7 +19,7 @@ for(const dir of [root,other]) fs.mkdirSync(dir);
 const text='Sửa phần SQLite giúp tui';
 const resume='Làm tiếp hôm qua đi';
 function request(id,body) {
-  return {sessionID:id,system:[],messages:[{id:'msg-'+cache.hash(body),role:'user',content:[{type:'text',text:body}]}]};
+  return {sessionID:id,model:{providerID:'test'},system:[],messages:[{id:'msg-'+cache.hash(body),role:'user',content:[{type:'text',text:body}]}]};
 }
 const resultFor = (...paths)=>({metadata:{files:paths.map(file=>({file,status:'modified',patch:'dummy-body',additions:1,deletions:0}))},content:[]});
 const hooks={};
@@ -32,15 +32,55 @@ async function turn(body,id='main') {
 }
 try {
   process.chdir(root);
+  const policyFile=()=>path.join(notes.inProject(process.cwd(),{op:'where'}).home,'access.json');
+  function policy(manual=true,providers=['test']) {
+    const f=policyFile();
+    assert.ok(f.startsWith(tmp+path.sep));
+    fs.mkdirSync(path.dirname(f),{recursive:true});
+    fs.writeFileSync(f,JSON.stringify({version:1,manual,providers}));
+  }
+  assert.throws(()=>notes({op:'list'}),/locked/);
+  assert.throws(()=>notes({op:'where'}),/locked/);
+  assert.throws(()=>notes({op:'save',id:'blocked',kind:'lesson',text:'test'}),/locked/);
+  policy();
   notes({op:'save',id:'sqlite',kind:'decision',text:'Dùng SQLite cho dữ liệu local.'});
   notes({op:'save',id:'checkpoint',kind:'checkpoint',text:'Dừng ở schema.'});
   const {home}=notes({op:'where'});
   const initial=fs.readFileSync(path.join(home,'checkpoint.md'));
   process.chdir(other);
+  assert.throws(()=>notes({op:'list'}),/locked/);
+  policy();
   notes({op:'save',id:'sqlite',kind:'lesson',text:'SQLite other project only'});
   const stop=await plugin.setup({location:{directory:root},tool:{hook}, session:{hook,
     get:async ({sessionID:id})=>({id,parentID:id==='child'?'parent':undefined,
       location:{directory:id==='foreign'?other:root}})}});
+  process.chdir(root);
+  const accessFile=policyFile();
+  fs.unlinkSync(accessFile);
+  assert.deepEqual(await turn(text),request('main',text));
+  fs.writeFileSync(accessFile,'{"version":1,"manual":"true","providers":["test"]}');
+  assert.deepEqual(await turn(text),request('main',text));
+  assert.throws(()=>notes({op:'get',id:'sqlite',provider:'test'}),/locked/);
+  policy(true,[]);
+  assert.deepEqual(await turn(text),request('main',text));
+  assert.equal(notes({op:'get',id:'sqlite'}).id,'sqlite');
+  policy(false,['test','alternate']);
+  assert.throws(()=>notes({op:'list'}),/locked/);
+  assert.equal((await turn('Từ nay dùng SQLite')).system.length,0);
+  for(const providerID of ['alternate','unknown',undefined]) {
+    const e=await turn(text);
+    assert.equal(e.messages[0].content.length,2);
+    e.model={providerID};
+    await hooks.context(e);
+    assert.equal(e.messages[0].content.length,1);
+    assert.doesNotMatch(JSON.stringify(e),/Dùng SQLite/);
+  }
+  const revoked=await turn(text);
+  policy(false,[]);
+  await hooks.context(revoked);
+  assert.deepEqual(revoked,request('main',text));
+  policy();
+  process.chdir(other);
   const first=await turn(text);
   const parts=first.messages[0].content;
   assert.equal(parts.length,2);
@@ -111,6 +151,12 @@ try {
   const input={patchText:'*** Begin Patch\n*** Update File: app.js\n+dummy-body\n*** Update File: .env\n*** Update File: credentials.json\n*** Update File: secret.js\n*** End Patch'};
   const event={tool:'renamed-patch',input,sessionID:'main',messageID:'assistant-msg',id:'call',status:'completed',
     result:resultFor('app.js','.env','credentials.json','secret.js')};
+  const originalPolicy=fs.readFileSync(accessFile);
+  fs.unlinkSync(accessFile);
+  await hooks['execute.after'](event);
+  assert.equal(fs.existsSync(folder),false);
+  fs.writeFileSync(accessFile,originalPolicy);
+  await turn(text);
   fs.writeFileSync(path.join(other,'file.js'),'outside');
   assert.deepEqual(cache.edited(root,{...event,tool:'write',result:resultFor(path.join(other,'file.js'))}),[]);
   assert.deepEqual(cache.edited(root,{...event,result:resultFor('../B/file.js')}),[]);
@@ -157,7 +203,7 @@ try {
   fs.writeFileSync(path.join(root,'second.js'),'dummy');
   fs.writeFileSync(path.join(home,'checkpoint.md'),'# checkpoint | 2019-01-01\n\nOld plan.\n');
   assert.doesNotMatch((await turn(resume)).messages[0].content[0].text,/Old plan/);
-  assert.equal(notes.inProject(root,{op:'get',id:'checkpoint'}).text,'Old plan.');
+  assert.equal(notes.inProject(root,{op:'get',id:'checkpoint'},undefined,'test').text,'Old plan.');
   fs.writeFileSync(path.join(home,'checkpoint.md'),initial);
   const warnings=[];
   const oldWarn=console.warn;
@@ -188,7 +234,7 @@ try {
   assert.deepEqual(await turn(text),request('main',text));
   assert.deepEqual(await turn(resume),request('main',resume));
   assert.deepEqual(await turn(resume,'other-session'),request('other-session',resume));
-  assert.equal(notes.inProject(root,{op:'get',id:'checkpoint'}).text,'Dừng ở schema.');
+  assert.equal(notes({op:'get',id:'checkpoint'},root).text,'Dừng ở schema.');
   assert.deepEqual(fs.readFileSync(path.join(home,'checkpoint.md')),initial);
   const stale=JSON.parse(raw);
   const after=hours=>cache.store(root,()=>stale.at+hours*3600000);

@@ -19,6 +19,7 @@ if (process.send && process.argv[2] === 'worker') {
 } else {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(),'memo-race-'));
   process.env.LOCALAPPDATA = temp;
+  require('node:child_process').execFileSync(process.execPath,[require.resolve('./skills/memo-recall/access.cjs'),'set','--manual']);
   const workers = [fork(__filename,['worker']), fork(__filename,['worker'])];
   async function main() {
     const {home} = notes({op:'where'});

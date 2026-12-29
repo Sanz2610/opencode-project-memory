@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import notes from '../../skills/memo-recall/notes.cjs';
+import access from '../../skills/memo-recall/access.cjs';
 import cache from './drafts.cjs';
 
 const marker = '[local-project-memory/v1]';
@@ -35,8 +36,8 @@ function settings(home) {
   return 'auto';
 }
 
-function lookup(root, drafts, query, session, hintsCache, warn) {
-  const request = args => notes.inProject(root,args,hintsCache);
+function lookup(root, drafts, query, session, hintsCache, warn, provider) {
+  const request = args => notes.inProject(root,args,hintsCache,provider);
   const history = [];
   if (resume.test(query)) {
     try {
@@ -115,13 +116,28 @@ export async function setup(ctx) {
       // Keep no copy of the prompt, including those from children or cancelled turns.
       for (const [id,s] of pending) if (s.expires<Date.now()) pending.delete(id);
       put(pending,e.sessionID,{messageID:e.messageID,digest:cache.hash(raw),expires:Date.now()+600000});
-      maintain(mode);
     } catch { warn('prompt'); }
   });
   await ctx.session.hook('context',async e=>{
     try {
+      // A host can reuse message arrays across retries. Strip our previous addition first.
+      for (const [i,msg] of e.messages.entries()) {
+        if (msg.role==='user' && msg.content?.length>1 && msg.content[0]?.text?.startsWith(instructions)) {
+          e.messages[i]={...msg,content:msg.content.slice(1)};
+        }
+      }
+      const ri=e.system.findIndex(p=>p.text===reminder);
+      if (ri>=0) e.system.splice(ri,1);
       const state = pending.get(e.sessionID);
       if (!state || state.expires<Date.now()) return;
+      state.authorized=false;
+      const provider=e.model?.providerID;
+      if (!access(home,provider).auto || (state.provider && provider!==state.provider)) {
+        pending.delete(e.sessionID);
+        hintsCache.clear();
+        return;
+      }
+      state.provider=provider;
       const i = e.messages.findLastIndex(m=>m.role==='user');
       if (i<0) return;
       const msg = e.messages[i];
@@ -134,15 +150,20 @@ export async function setup(ctx) {
       const part = parts.find(p=>cache.hash(p.text.trim())===state.digest) || (byId && parts[0]);
       if (!part) return;
       if (parts.some(p=>optOut(p.text))) { pending.delete(e.sessionID); return; }
+      if (!await allowed(e.sessionID) || pending.get(e.sessionID)!==state) return;
       const mode = settings(home);
-      if (mode==='off' || !await allowed(e.sessionID) || pending.get(e.sessionID)!==state) return;
+      if (mode==='off') return;
+      const rights=access(home,provider);
+      if (!rights.auto || e.model?.providerID!==provider) return;
       if (!state.resolved) {
+        maintain(mode);
         const query = fold(part.text.trim().slice(0,500));
         state.save = !oneOff.test(query) && (remember.test(query) || directSave.test(part.text));
-        state.hint = state.save ? undefined : lookup(root,drafts,query,e.sessionID,hintsCache,warn);
+        state.hint = state.save ? undefined : lookup(root,drafts,query,e.sessionID,hintsCache,warn,provider);
         state.resolved = true;
       }
-      if (state.save && mode==='auto' && !e.system.some(p=>p.text===reminder)) {
+      state.authorized=true;
+      if (state.save && rights.manual && mode==='auto' && !e.system.some(p=>p.text===reminder)) {
         e.system.push({type:'text',text:reminder});
       }
       if (state.hint) {
@@ -156,8 +177,9 @@ export async function setup(ctx) {
       if (e.status!=='completed' || !Array.isArray(e.result?.metadata?.files)) return;
       const state = pending.get(e.sessionID);
       const call = `${e.sessionID}:${e.id}`;
-      if (!state?.resolved || state.expires<Date.now() || !e.id || seen.has(call) || settings(home)!=='auto') return;
+      if (!state?.authorized || state.expires<Date.now() || !e.id || seen.has(call) || settings(home)!=='auto') return;
       if (!await allowed(e.sessionID) || pending.get(e.sessionID)!==state || seen.has(call)) return;
+      if (!state.authorized || !access(home,state.provider).auto || (e.model && e.model.providerID!==state.provider)) return;
       const files = cache.edited(root,e);
       if (files.length) {
         if (drafts.write(e.sessionID,files)) put(seen,call,true);

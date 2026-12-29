@@ -15,8 +15,16 @@ try {
   const call = args => notes({root:'Một', ...args});
   const save = (id, text, rev) => call({op:'save',id,kind:'lesson',text,rev});
   const get = id => call({op:'get',id});
-  assert.equal(call({}).total, 0);
+  assert.throws(()=>call({}),/locked/);
   assert.equal(fs.existsSync(storage), false);
+  function authorize(dir) {
+    const {home}=notes.inProject(path.resolve(dir),{op:'where'});
+    assert.ok(home.startsWith(storage+path.sep));
+    fs.mkdirSync(home,{recursive:true});
+    fs.writeFileSync(path.join(home,'access.json'),JSON.stringify({version:1,manual:true,providers:['test']}));
+  }
+  for(const dir of [cwd,'Một','other']) authorize(dir);
+  assert.equal(call({}).total, 0);
   assert.throws(() => call({root:'..'}));
   assert.throws(() => call({root:'absent'}), /inaccessible/);
   delete process.env.LOCALAPPDATA;
@@ -127,6 +135,7 @@ try {
   const ageDir=path.join(tmp,'retention');
   assert.throws(()=>notes({op:'save',id:'tagged',kind:'lesson',text:'<private>skip me</private>'}),/sensitive/);
   fs.mkdirSync(ageDir);
+  authorize(ageDir);
   const memory=args=>notes(args,ageDir);
   const hints=q=>memory({op:'find',mode:'hints',q}).notes.map(n=>n.id);
   const make=(id,kind,text,days)=>{
@@ -183,7 +192,7 @@ try {
   assert.throws(()=>make('new-port','decision','PORT = 3001',0),/conflict with port/);
   assert.deepEqual(hints('lesson'),[]);
   const cache=new Map();
-  const recall=q=>notes.inProject(ageDir,{op:'find',mode:'hints',q},cache).notes;
+  const recall=q=>notes.inProject(ageDir,{op:'find',mode:'hints',q},cache,'test').notes;
   const active=make('toolchain','decision','Use Vite with pnpm for CSS.',0);
   for(const q of ['pnpm','vite','css']) assert.equal(recall(q)[0].id,active.id);
   assert.deepEqual(recall('with'),[]);

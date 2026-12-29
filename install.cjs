@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const {randomUUID} = require('node:crypto');
 const files = [
-  'skills/memo-recall/notes.cjs','skills/memo-recall/cli.cjs',
+  'skills/memo-recall/access.cjs','skills/memo-recall/notes.cjs','skills/memo-recall/cli.cjs',
   ...['memo-recall','memo-save','memo-review'].map(id=>`skills/${id}/SKILL.md`),
   ...['checkpoint','memo-review','recall','remember'].map(id=>`commands/${id}.md`),
   ...['drafts.cjs','package.json','index.js'].map(f=>`plugins/project-memory/${f}`)

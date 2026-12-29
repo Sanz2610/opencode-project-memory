@@ -20,6 +20,7 @@ if (process.send && process.argv[2]==='worker') {
 } else {
   const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'memo-contention-'));
   process.env.LOCALAPPDATA=tmp;
+  require('node:child_process').execFileSync(process.execPath,[require.resolve('./skills/memo-recall/access.cjs'),'set','--manual']);
   async function run() {
     const jobs=Array.from({length:8},(_,i)=>new Promise(resolve=>{
       const child=fork(__filename,['worker',String(i)],{timeout:60000});
@@ -28,7 +29,7 @@ if (process.send && process.argv[2]==='worker') {
     const codes=await Promise.all(jobs);
     assert.deepEqual(codes,Array(8).fill(0));
     for(let i=0;i<8;i++) assert.equal(notes({op:'get',id:'writer-'+i}).text,'writer-'+i+' iteration 299');
-    assert.equal(fs.readdirSync(notes({op:'where'}).home).length,8);
+    assert.equal(fs.readdirSync(notes({op:'where'}).home).length,9);
     console.log('PASS: 8 writers, 2400 updates and no remaining lock or temporary files.');
   }
   run().finally(()=>fs.rmSync(tmp,{recursive:true,force:true}));

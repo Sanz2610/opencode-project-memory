@@ -7,6 +7,8 @@ $encoding = [Console]::OutputEncoding
 try {
   New-Item -ItemType Directory -Path $tempStore | Out-Null
   $env:LOCALAPPDATA = $tempStore
+  & node (Join-Path $Skills 'memo-recall\access.cjs') set --manual | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw 'Test policy failed' }
   [Console]::OutputEncoding = $OutputEncoding = [Text.UTF8Encoding]::new($false)
   function Invoke-Note($request) {
     $r = $request | node $cli

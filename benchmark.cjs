@@ -7,6 +7,7 @@ const notes = require('./skills/memo-recall/notes.cjs');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'memo-bench-'));
 process.env.LOCALAPPDATA = tmp;
 try {
+  require('node:child_process').execFileSync(process.execPath,[require.resolve('./skills/memo-recall/access.cjs'),'set','test','--manual']);
   const save = (id, text) => notes({op:'save', kind:'lesson', id, text});
   for (let i=0; i<40; ++i) save('topic-'+i, 'Hãy kiểm tra '+ 'x'.repeat(320)+' khi build '+i);
   const first = notes({q:'build'});
@@ -26,12 +27,12 @@ try {
   const assert=require('node:assert/strict');
   const query={op:'find',mode:'hints',q:'build'};
   const cache=new Map();
-  const expected=notes.inProject(process.cwd(),query,cache);
+  const expected=notes.inProject(process.cwd(),query,cache,'test');
   function measure(store) {
     const times=[];
     for(let i=0;i<30;i++) {
       const start=performance.now();
-      const result=notes.inProject(process.cwd(),query,store);
+      const result=notes.inProject(process.cwd(),query,store,'test');
       times.push(performance.now()-start);
       assert.deepEqual(result,expected);
     }

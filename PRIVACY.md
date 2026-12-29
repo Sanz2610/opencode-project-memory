@@ -1,6 +1,6 @@
 # Privacy and data flow
 
-This describes the behavior of **v1.2.0**. Local storage does not guarantee local inference. When you use a hosted model, assume it can receive recalled information.
+This describes **v1.3.0**. Local storage does not guarantee local inference. When you use a hosted model, assume it can receive recalled information.
 
 | Path | Data that may reach the model |
 | --- | --- |
@@ -10,7 +10,15 @@ This describes the behavior of **v1.2.0**. Local storage does not guarantee loca
 
 The automatic hook adds context to outgoing model requests. It does not rewrite the underlying user message in stored chat. A provider may see the same context again during tool steps. The model may quote it in a response or pass it to another tool. Check the host, other plugins, gateway and provider for their own logging, retention and training policies.
 
-The plugin does not run a separate background model or send its own analytics. It has **no provider allowlist, per-note disclosure permissions or encrypted vault**. Provider names do not establish where traffic goes. A proxy or custom endpoint may change the destination.
+The plugin does not run a separate background model or send its own analytics. It has **no per-note disclosure permissions or encrypted vault**. A provider ID is a configuration label, not proof of the endpoint or model. Verify project overrides, proxies, gateways and routing before granting access.
+
+## Project grants
+
+The [local authorization command](README.md#authorize-a-project-user-action) writes `access.json` inside the current folder's Markdown store, outside the repository. Missing, invalid or unreadable policies deny access. The installer does not create grants. The policy remains after uninstall.
+
+- Automatic recall checks the exact, case-sensitive provider ID supplied by OpenCode for each model request. A missing ID or a provider change stops further automatic hints for that turn. Draft writes recheck the grant for the last authorized request. Tool events may lack provider identity.
+- Manual tools (including `ctx_execute` and the Node CLI) cannot verify who receives results. They require a separate `--manual` grant. **This is not scoped to an allowlisted provider.** It enables the save skill, search, archive access and writes across providers in that folder.
+- An allowlist does not recall data from previous requests. It cannot prevent access by a process that can run arbitrary code or modify the policy, the plugin or the vault. Use OS permissions or an isolated environment for that boundary. Never put secrets into the policy.
 
 ## Choosing a boundary
 

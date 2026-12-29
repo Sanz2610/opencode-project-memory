@@ -2,7 +2,7 @@
 name: memo-recall
 description: Recall saved project decisions, lessons or a checkpoint when asked to resume earlier work.
 ---
-Read only. Reuse relevant `[local-project-memory/v1]` data when sufficient. A file list only signals recent edits: verify state; if `multipleSessions` and the target is unclear, clarify before acting. For gaps use `ctx_resume` once, then narrow `ctx_search` with `scope:"session"` if needed. Explicit `/recall` always checks saved notes.
+Read only. If locked, stop. Never grant access, pass a provider, read raw memory files or bypass policy. Manual results can reach any provider. Reuse relevant `[local-project-memory/v1]` data. A file list only signals recent edits: verify state and clarify ambiguous sessions. For gaps use `ctx_resume` once, then narrow session search if needed. Explicit `/recall` checks saved notes.
 
 Context Mode is optional. Skip unavailable `ctx_*` tools; use visible messages and native file tools for gaps. If available, use `ctx_execute` (JavaScript):
 ```js

@@ -129,7 +129,7 @@ function tryAcquire(dir) {
 }
 
 function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
-  archived = false, mode = 'brief', quarantine = false } = {}, directory = process.cwd(), hintsCache) {
+  archived = false, mode = 'brief', quarantine = false } = {}, directory = process.cwd(), hintsCache, automatic) {
   const cwd = fs.realpathSync(directory);
   check(typeof root === 'string' && !path.isAbsolute(root) && !root.includes(':'),
     'Use a relative project directory.');
@@ -147,6 +147,9 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
   const folder = archived ? bin : home;
   const scope = rel || '.';
   for (const p of [base, home, bin]) inspect(p);
+  if (op === 'where' && automatic) return { project, home };
+  const rights=require('./access.cjs')(home,automatic?.provider);
+  check(automatic ? rights.auto : rights.manual, 'Project memory locked. Only the user can authorize access in a local terminal.');
   if (op === 'where') return { project, home };
   function file(dir, name) {
     check(typeof name === 'string' && name.length <= 48 && slug.test(name) &&
@@ -303,7 +306,7 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
 }
 module.exports = run;
 // Used only by the local server plugin. Never change the server's process.cwd().
-module.exports.inProject = (directory, request, hintsCache) => {
+module.exports.inProject = (directory, request, hintsCache, provider) => {
   check(path.isAbsolute(directory) && ['where','get','find'].includes(request.op), 'Read-only project lookup.');
-  return run({...request, root:'.', archived:false}, directory,hintsCache);
+  return run({...request, root:'.', archived:false}, directory,hintsCache,{provider});
 };

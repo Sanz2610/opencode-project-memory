@@ -91,13 +91,19 @@ try {
   for (const s of ['Từ nay dùng lưu trữ SQLite nha','Từ nay cho lưu SQLite nha','Tu nay dung luu tru SQLite']) {
     assert.match((await turn(s)).system[0].text,/memo-save/);
   }
+  for (const phrase of ['Nhớ dùng pnpm nhé','Nhớ sử dụng pnpm nhé']) {
+    assert.match((await turn(phrase)).system[0].text,/memo-save/);
+  }
+  for(const phrase of ['Nhớ giùm tui chạy test lần này thôi','Nhớ dùng pnpm tạm thời','Remember this for today']) {
+    assert.equal((await turn(phrase)).system.length,0);
+  }
   const ask=await turn('Từ nay dùng SQLite nha');
   assert.match(ask.system[0].text,/memo-save/);
   assert.equal(ask.messages[0].content.length,1);
   assert.ok(!fs.existsSync(folder));
   for (const f of ['app.js','.env','credentials.json','secret.js']) fs.writeFileSync(path.join(root,f),'dummy-body');
-  for (const body of ['đừng có lưu SQLite lần này','không cần phải lưu SQLite lần này',"please don't use this memory SQLite"]) {
-    await turn(body);
+  for (const body of ['đừng có lưu SQLite lần này','không cần phải lưu SQLite lần này',"please don't use this memory SQLite",'<private>SQLite</private>', 'Ghi nhớ <PRIVATE>SQLite']) {
+    assert.deepEqual(await turn(body),request('main',body));
     await hooks['execute.after']({id:body,sessionID:'main',status:'completed',tool:'edit',result:resultFor('app.js')});
     assert.ok(!fs.existsSync(folder));
   }
@@ -153,6 +159,18 @@ try {
   assert.doesNotMatch((await turn(resume)).messages[0].content[0].text,/Old plan/);
   assert.equal(notes.inProject(root,{op:'get',id:'checkpoint'}).text,'Old plan.');
   fs.writeFileSync(path.join(home,'checkpoint.md'),initial);
+  const warnings=[];
+  const oldWarn=console.warn;
+  const invalid=path.join(home,'sample-bad.md');
+  try {
+    console.warn=(...args)=>warnings.push(args.join(' '));
+    fs.writeFileSync(invalid,'not-a-note-private-content');
+    await turn(text);
+    await turn(text);
+    assert.equal(warnings.length,1);
+    assert.match(warnings[0],/read failed/);
+    assert.doesNotMatch(warnings[0],/sample-bad|private-content/);
+  } finally { console.warn=oldWarn; fs.unlinkSync(invalid); }
   await turn('Đừng lưu tiến độ lần này');
   await hooks['execute.after']({...event,id:'do-not-save',tool:'edit',result:resultFor('second.js')});
   assert.equal(fs.readFileSync(file,'utf8'),raw);
@@ -164,6 +182,10 @@ try {
   assert.deepEqual(await turn(text),request('main',text));
   assert.deepEqual(fs.readFileSync(path.join(home,'checkpoint.md')),initial);
   const stale=JSON.parse(raw);
+  const after=hours=>cache.store(root,()=>stale.at+hours*3600000);
+  assert.ok(after(2).latest('fresh').crossSession);
+  assert.equal(after(25).latest('fresh'),undefined);
+  assert.ok(after(25).latest('main').sameSession);
   let time=stale.at+cache.ttl;
   const later=cache.store(root,()=>time);
   const canary=path.join(folder,'a'.repeat(24)+'.'+'b'.repeat(24)+'.json');

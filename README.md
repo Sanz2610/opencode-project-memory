@@ -59,6 +59,10 @@ Automatic recall uses keywords. For precise control, use the commands directly:
 
 ## What stays on your machine?
 
+Starting in 1.2, explicitly confirmed notes get a checksum in their Markdown header and priority for relevant queries for 90 days. Older notes still work. Before downgrading, back up the store: earlier readers skip notes with the new header.
+
+Use `<private>...</private>` to skip this plugin's automatic memory handling for the entire turn. This does **not** redact the prompt sent to the model or disable other tools, chat history, or Context Mode. Never paste secrets.
+
 | Data | Location | Retention |
 | --- | --- | --- |
 | Decisions, lessons, preferences, and manual checkpoint | `%LOCALAPPDATA%\OpenCodeNotes\` | Kept until you change or remove them. Checkpoints older than 30 days remain available through `/recall`. |

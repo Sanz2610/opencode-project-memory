@@ -18,7 +18,7 @@ const shortTech = new Set('api aws bun c# c++ cli css deno dns git html http jav
 function selectHints(rows, terms) {
   const now = Date.now();
   const ranked = [];
-  for (const {id,kind,date,text} of rows) {
+  for (const {id,kind,date,text,confirmed} of rows) {
     if (kind==='checkpoint') continue;
     const age = Math.floor((now-Date.parse(date))/86400000);
     if (age < 0) continue;
@@ -30,18 +30,18 @@ function selectHints(rows, terms) {
     const half = kind==='lesson'?45:90;
     if (!strong && (age>=half*2 || !hits.some(t=>ids.includes(t)||t.length>=5||shortTech.has(t)))) continue;
     const rank = hits.length*4 + Number(direct)*2 + 2**(-age/half);
-    ranked.push({id,date,text,rank});
+    ranked.push({id,date,text,rank,strong,trust:confirmed && age<90 && hits.length>0});
   }
   ranked.sort((a,b)=>b.rank-a.rank||a.id.localeCompare(b.id));
-  const exact=ranked.find(r=>r.id===terms.join('-'));
-  const result=[];
-  for (const {id,date,text} of exact?[exact]:ranked) {
-    if (result.some(r=>r.text===text)) continue;
-    if (rows.some(r=>r.kind!=='checkpoint' && r.id!==id && opposed(r.text,text))) continue;
-    result.push({id,date,text});
-    if (result.length===2) break;
-  }
-  return result;
+  const eligible = ranked.filter(r=>!rows.some(other=>other.kind!=='checkpoint' &&
+    other.id!==r.id && opposed(other.text,r.text)));
+  const exact=eligible.find(r=>r.id===terms.join('-'));
+  const trusted=eligible.find(r=>r.trust);
+  const first=trusted || exact || eligible[0];
+  if (!first) return [];
+  const second=exact===first ? undefined : eligible.find(r=>r.strong && r.text!==first.text);
+  return [first,second].filter(Boolean).map(({id,date,text,trust})=>
+    ({id,date,text,...(trust?{confirmed:true}:{})}));
 }
 
 // Flag only simple, explicit contradictions. Leave interpretation to the user.
@@ -78,7 +78,7 @@ function validate(id, kind, text) {
   // Backstop only. Do not pass sensitive material to the tool in the first place.
   const sensitive = /-----BEGIN .*PRIVATE KEY|(?:password|passwd|pwd|secret|token|api[-_ ]?key|mật khẩu|authorization)["']?\s*[:=]|bearer\s+\S+|(?:sk-|gh[pousr]_|github_pat_|AKIA|xox[baprs]-)[\w-]{8,}|eyJ[\w-]+\.[\w-]+\.|[^\s@]+@[^\s@]+\.[^\s@]+|:\/\/[^/\s]+:[^/\s]+@/i;
   const extra = /(?:password|passwd|mật khẩu|api[-_ ]?key|secret|access[-_ ]?token)\s+(?:is|là)\s+\S|basic\s+[\w+/]{12,}={0,2}|[?&](?:sig|signature|x-amz-signature)=|https?:\/\/(?:[^/\s]+\.(?:internal|corp|local)|localhost|127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)|(?:cccd|cmnd|căn cước)\D{0,10}\d(?:[ .-]?\d){8,11}\b|(?<!\d)(?:0|\+?84)[35789](?:[ .-]?\d){8}(?!\d)/iu;
-  check(![text,id].some(v => sensitive.test(v) || extra.test(v)), 'Possible sensitive data; omit it.');
+  check(![text,id].some(v => sensitive.test(v) || extra.test(v) || /<\/?private\b/i.test(v)), 'Possible sensitive data; omit it.');
 }
 
 function inspect(p) {
@@ -168,11 +168,12 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
     const raw = bytes.toString('utf8');
     const rev = hash(bytes);
     if (metadataOnly) return {id:name, rev};
-    const m = /^# (\w+) \| (\d{4}-\d\d-\d\d)\n\n([^\n]+)\n?$/.exec(raw.replace(/\r\n/g, '\n'));
+    const m = /^# (\w+) \| (\d{4}-\d\d-\d\d)(?: \| confirmed:([a-f0-9]{24}))?\n\n([^\n]+)\n?$/.exec(raw.replace(/\r\n/g, '\n'));
     check(m && Number.isFinite(Date.parse(m[2])) &&
       new Date(m[2]).toISOString().slice(0,10)===m[2], 'Malformed note.');
-    validate(name, m[1], m[3]);
-    const note = { id: name, rev, kind: m[1], date: m[2], text: m[3] };
+    validate(name, m[1], m[4]);
+    const note = { id: name, rev, kind: m[1], date: m[2], text: m[4] };
+    if (m[3] && m[3]===hash([name,m[1],m[2],m[4]].join('\n'))) note.confirmed=true;
     if (cache && cache.size<limit) cache.set(p,{stamp,note,expires:performance.now()+60000});
     return note;
   }
@@ -265,24 +266,26 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
       'Missing note or revision mismatch. Read current note before changing it.');
     if (op==='confirm') {
       check(current.kind!=='checkpoint' && text===undefined && kind===undefined, 'Confirm only an unchanged durable note.');
-      if (current.date===today()) return {scope,id,op,rev,unchanged:true};
       ({kind,text}=current);
     }
     if (op==='restore') ({kind,text}=current);
-    if ((op==='save'||op==='restore') && kind!=='checkpoint') {
+    if (op!=='archive' && kind!=='checkpoint') {
       for (const name of names(home)) {
         if (name===id+'.md') continue;
         let other;
         try { other=read(home,name.slice(0,-3)); } catch { continue; }
         if (other.kind==='checkpoint') continue;
-        check(other.kind!==kind || other.text.trim()!==text.trim(), `Duplicate of ${other.id}. Review the existing note.`);
+        check(other.kind!==kind || other.text.trim().normalize('NFC')!==text.trim().normalize('NFC'), `Duplicate of ${other.id}. Review the existing note.`);
         check(!opposed(other.text,text), `Possible conflict with ${other.id}. Review before changing the rule.`);
       }
     }
+    if (op==='confirm' && current.confirmed && current.date===today()) return {scope,id,op,rev,unchanged:true};
     if (!inspect(live)) check(names(home).length < limit, '40 active notes; review before adding.');
     if (op === 'save' || op==='confirm') {
       check(!inspect(cold), 'ID archived. Restore it or choose a different ID.');
-      const data = `# ${kind} | ${today()}\n\n${text.trim()}\n`;
+      const date=today();
+      const stamp=op==='confirm' ? ` | confirmed:${hash([id,kind,date,text.trim()].join('\n'))}` : '';
+      const data = `# ${kind} | ${date}${stamp}\n\n${text.trim()}\n`;
       const tmp = path.join(home, randomUUID() + '.tmp');
       fs.writeFileSync(tmp, data, { flag: 'wx', mode: 0o600 });
       try { fs.renameSync(tmp, live); }

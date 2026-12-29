@@ -75,11 +75,12 @@ function store(root, clock = Date.now) {
   }
   function latest(session) {
     if (!ready()) return;
+    const ownName=session && nameFor(session);
     let best, own, count = 0;
     for (const name of fs.readdirSync(folder)) {
       if (!name.startsWith(project+'.')) continue;
       const d = read(name);
-      if (!d || clock()-d.at > ttl) continue;
+      if (!d || clock()-d.at > (session && name!==ownName ? day : ttl)) continue;
       d.files = d.files.filter(rel=>{
         try {
           const full = path.join(root,rel);
@@ -88,12 +89,12 @@ function store(root, clock = Date.now) {
       });
       if (!d.files.length) continue;
       count++;
-      if (session && name === nameFor(session)) own = d;
+      if (name === ownName) { own = d; break; }
       if (!best || best.at < d.at) best = d;
     }
     const draft = own || best;
     if (draft) return {edited:new Date(draft.at).toISOString(),files:draft.files,
-      ...(own ? {sameSession:true} : count>1 ? {multipleSessions:true} : {})};
+      ...(own ? {sameSession:true} : session ? {crossSession:true,...(count>1?{multipleSessions:true}:{})} : {})};
   }
   // Delete only validated cache files, never Markdown, source files or Context Mode data.
   function sweep() {

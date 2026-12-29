@@ -10,7 +10,7 @@ The plugin runs inside OpenCode. It uses three hooks and makes no separate model
 2. **`context`** checks the active user message against that ID, falling back to the hash if an ID is missing. It checks the session directory and excludes child sessions. Relevant notes are marked as untrusted historical data and added to the outgoing request. The saved chat stays unchanged.
 3. **`execute.after`** records recent edits only when a completed tool reports added or modified files in `result.metadata.files`. The plugin filters paths and skips deleted files, external paths, and unsupported file types. Edits made through a terminal or another application may be invisible to it.
 
-The request can include up to two notes or a checkpoint and an edit draft. The budget is 800 UTF-16 code units of JSON before escaping, plus a short label. OpenCode may send the same context again during later tool steps. Included notes and paths may be processed by your model provider and count toward token usage.
+The request can include up to two notes or a checkpoint and an edit draft. The budget is 800 UTF-16 code units of JSON after escaping, plus a short label. OpenCode may send the same context again during later tool steps. Included notes and paths may be processed by your model provider and count toward token usage.
 
 When a message suggests a lasting project rule, the plugin reminds the current agent to use `memo-save`. The agent decides whether the request is explicit enough. Ask for the saved note ID if the decision matters. The plugin does not train a model or turn past responses into permanent rules.
 
@@ -18,21 +18,23 @@ When a message suggests a lasting project rule, the plugin reminds the current a
 
 Open the folder you want to work in. Each resolved directory has a separate store. Automatic lookup stays in that folder. From a parent workspace, manual commands can target a named child, for example `/recall for the demo-app folder`.
 
-When you ask to resume work, the plugin looks for a manual checkpoint up to 30 days old. It also prefers the current session's edit draft, then the latest valid draft in that folder. If several sessions are possible, the history flags that ambiguity. Confirm the target and inspect the current files before acting, especially after switching Git branches.
+When you ask to resume work, the plugin looks for a manual checkpoint up to 30 days old. It prefers a draft from the same session (14 days). A different session's draft in the same folder is eligible for only 24 hours and marked `crossSession`. If several sessions are possible, the history flags that ambiguity. Confirm the target and inspect the current files before acting, especially after switching Git branches.
 
 Drafts contain a timestamp, a derived project/session identifier, and up to four filtered relative paths. They omit prompts, replies, file contents, and tool output. Paths can still reveal sensitive information. An edit may be recorded even if the overall turn is later cancelled. Deleted files are filtered out when resuming.
 
 ## Search and storage limits
 
-**Automatic hints.** Keyword coverage and a matching note ID take priority. A freshness bonus breaks ties: it halves every 45 days for lessons and 90 days for decisions and preferences. A single weak keyword match stops qualifying after 90 or 180 days respectively. An ID match or two distinct matching terms can still surface older notes. When the query matches an exact ID, only that note is considered. Manual searches stay independent of these thresholds.
+**Automatic hints.** The first slot favors a relevant rule confirmed within 90 days. Otherwise the best matching ID or keyword result comes first. A second note must match all its ID terms or at least two distinct keywords. A single weak match stops qualifying after 90 days for lessons and 180 days for decisions and preferences. Matching terms and then recency break ties. Notes are kept whole. Manual search stays independent of these thresholds.
 
-**Confirmation.** Only an explicit confirmation should refresh a note. The agent reads the current revision and calls `confirm`, which updates the UTC date and preserves the content and type. A repeat confirmation on the same day is a no-op. A stale revision fails. Looking up a note never updates its date or writes a usage log.
+**Confirmation.** The agent reads the current revision and calls `confirm` on explicit request. This updates the UTC date and adds a `confirmed:` checksum in the Markdown header. It detects edits to the ID, date, kind or text; it is not authentication. A repeat confirmation on the same day is a no-op. A stale revision fails. Reading a note never boosts it. Existing notes without a marker stay searchable and can be reconfirmed. Older versions cannot parse the new header.
 
 **Duplicate and conflict checks.** Creating, editing or restoring a durable note checks other readable active notes for exact duplicates of the same type (ignoring surrounding whitespace), opposite statements such as `Use pnpm` and `Never use pnpm`, and differing single-value assignments like `PORT=3000` and `PORT=3001`. The write stops for review. Automatic hints are withheld if another active rule contradicts them, even if that rule is too old to appear by itself. Manual search still shows both. These literal checks can miss paraphrases or flag legitimate exceptions. Review the two IDs and archive a superseded rule only when appropriate. Nothing is automatically merged or deleted.
 
 **Local cache.** For automatic keyword lookup, each plugin instance can reuse up to 40 parsed notes in RAM. Each new lookup checks file identity, size, modification time and change time. Entries are re-read after 60 seconds of cache age, checked lazily on access. No background timer, new disk index or access log is required. Manual reads and writes bypass the cache. A request already in progress can still reuse its original hint until the next prompt.
 
 ### Manual lookup
+
+Explicit confirmation also checks other active notes before refreshing a rule. Exact duplicate checks normalize Unicode to NFC, so equivalent encodings of accented text match. Case and internal whitespace are preserved.
 
 - Each project holds up to 40 active notes, including one checkpoint. Each note is a single line of up to 420 UTF-16 code units.
 - Manual search checks IDs, note types, and content. An exact ID comes first, then results are ranked by matching terms and date. Search distinguishes `C`, `C++`, and `C#` and supports accent-insensitive Vietnamese text.
@@ -56,6 +58,8 @@ For a persistent control, create an empty file in `%USERPROFILE%\.config\opencod
 Remove the file to re-enable automation. These flags leave existing data intact. Manual commands and independent skill calls still work. A phrase such as “don't use memory” can skip automation for one turn, but natural-language detection is best effort. Use the flags for reliable control. Neither option disables chat history or Context Mode.
 
 ## Troubleshooting
+
+- **Diagnostics:** The plugin emits a generic console warning at most once per error category per plugin instance, without note text or filenames. Check server logs if available and use `/memo-review` to inspect skipped notes. This does not guarantee a visible chat notification.
 
 - **Missing notes:** Check that you opened the same folder. Moving a folder changes its storage key. Check `/memo-review` for skipped files and `/recall` for older checkpoints.
 - **Unreadable notes:** `/memo-review` can identify malformed or filtered notes by ID when safe. After explicit approval, quarantine moves the original to `archive/`. Repair it locally before restoring it. Oversized or linked files require manual inspection. Keep private contents out of chat.

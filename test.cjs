@@ -125,6 +125,7 @@ try {
   assert.equal(scan.preview,undefined);
   assert.equal(notes({q:'keyword',mode:'scan',page:scan.nextPage}).notes.length,2);
   const ageDir=path.join(tmp,'retention');
+  assert.throws(()=>notes({op:'save',id:'tagged',kind:'lesson',text:'<private>skip me</private>'}),/sensitive/);
   fs.mkdirSync(ageDir);
   const memory=args=>notes(args,ageDir);
   const hints=q=>memory({op:'find',mode:'hints',q}).notes.map(n=>n.id);
@@ -138,7 +139,7 @@ try {
   make('ci-config','decision','Enable Redis for tests.',100);
   make('old-config','decision','Redis backups.',190);
   assert.deepEqual(hints('redis'),['ci-config']);
-  assert.deepEqual(hints('redis backups'),['old-config','ci-config']);
+  assert.deepEqual(hints('redis backups'),['old-config']);
   assert.deepEqual(hints('build config'),['build-config']);
   assert.equal(memory({op:'find',q:'redis'}).matched,3);
   assert.equal(memory({op:'get',id:old.id}).rev,old.rev);
@@ -149,15 +150,34 @@ try {
   assert.notEqual(confirmed.rev,old.rev);
   assert.equal(memory({...confirm,rev:confirmed.rev}).unchanged,true);
   assert.equal(memory({op:'get',id:old.id}).text,old.text);
-  assert.deepEqual(hints('redis'),['build-config','ci-config']);
+  assert.deepEqual(hints('redis'),['build-config']);
+  const pkg=make('pkg-rule','decision','Always use pnpm to install.',0);
+  make('pnpm-install-workspaces','decision','Old: use npm to install workspaces.',100);
+  make('setup','decision','pnpm install notes for workspaces.',100);
+  assert.deepEqual(hints('pnpm install workspaces'),['pnpm-install-workspaces']);
+  const refreshed=memory({op:'confirm',id:pkg.id,rev:pkg.rev});
+  assert.notEqual(refreshed.rev,pkg.rev);
+  assert.equal(memory({op:'get',id:pkg.id}).confirmed,true);
+  for(const q of ['pnpm install workspaces','pnpm install workspaces dependencies','install pnpm workspaces']) {
+    assert.deepEqual(hints(q),['pkg-rule','pnpm-install-workspaces']);
+  }
+  const pkgPath=path.join(memory({op:'where'}).home,'pkg-rule.md');
+  fs.writeFileSync(pkgPath,fs.readFileSync(pkgPath,'utf8').replace('Always','Usually'));
+  assert.equal(memory({op:'get',id:pkg.id}).confirmed,undefined);
+  assert.deepEqual(hints('pnpm install workspaces'),['pnpm-install-workspaces']);
+  for(const id of [pkg.id,'pnpm-install-workspaces','setup']) {
+    memory({op:'archive',id,rev:memory({op:'get',id}).rev});
+  }
   assert.throws(()=>memory({op:'save',id:'copy',kind:'lesson',text:'  '+old.text}),/Duplicate of build-config/);
   make('deploy','decision','Use pnpm.',0);
   assert.throws(()=>make('another','decision','Never use pnpm',0),/conflict with deploy/);
   const conflictFile=path.join(memory({op:'where'}).home,'legacy.md');
   fs.writeFileSync(conflictFile,`# decision | ${new Date().toISOString().slice(0,10)}\n\nNever use pnpm\n`);
   assert.deepEqual(hints('use pnpm'),[]);
+  assert.throws(()=>memory({op:'confirm',id:'deploy',rev:memory({op:'get',id:'deploy'}).rev}),/conflict with legacy/);
   assert.equal(memory({op:'find',q:'pnpm'}).matched,2);
   make('format','decision','Dùng Prettier',0);
+  assert.throws(()=>make('format-copy','decision','Dùng Prettier'.normalize('NFD'),0),/Duplicate of format/);
   assert.throws(()=>make('no-format','lesson','Không dùng Prettier.',0),/conflict with format/);
   make('port','decision','PORT=3000',0);
   assert.throws(()=>make('new-port','decision','PORT = 3001',0),/conflict with port/);

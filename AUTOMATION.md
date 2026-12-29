@@ -1,30 +1,53 @@
-# Bộ nhớ tự động trên OpenCode V2
+# Automation and privacy
 
-Mở đúng thư mục dự án và nói chuyện bình thường. Mỗi thư mục, kể cả worktree, có kho riêng. Khi mở thư mục cha chứa nhiều dự án, plugin chỉ biết kho của thư mục cha. Hãy mở riêng từng dự án để tách dữ liệu.
+[Back to the README](README.md) · [OpenCode server hooks](https://opencode.ai/docs/build/plugins/server/#hooks)
 
-| Khi ông nói hoặc làm | Plugin hỗ trợ thế nào |
-|---|---|
-| “Sửa phần SQLite giúp tui” | Tìm theo từ khóa, chọn tối đa hai ghi chú liên quan. |
-| “Từ nay project này dùng pnpm nha” | Nhắc model hiện tại dùng `memo-save` khi đây là yêu cầu lưu quy tắc rõ ràng. Kiểm tra phản hồi có ID nếu cần xác nhận đã lưu. |
-| Công cụ báo file đã thêm hoặc sửa qua `result.metadata.files` | Tạo nháp riêng cho phiên, gồm thời gian và tối đa bốn đường dẫn tương đối đã lọc. Bỏ qua file đã xóa hoặc thiếu thông tin xác nhận. |
-| “Làm tiếp hôm qua đi” | Tự nạp điểm dừng thủ công tối đa 30 ngày tuổi và nháp cùng phiên còn file tồn tại. Nếu thiếu nháp này, dùng nháp mới nhất của thư mục. Có nhiều phiên thì đánh dấu để model kiểm tra lại. Điểm dừng cũ vẫn có thể đọc qua `/recall`. |
-| “Đừng lưu lần này” | Bỏ qua các hook bộ nhớ của lượt đó khi nhận diện được cụm yêu cầu. Câu này không tắt lịch sử OpenCode, Context Mode hay tool do model tự gọi. |
+## How automatic recall works
 
-## Giới hạn
+The plugin runs inside OpenCode. It uses three hooks and makes no separate model requests.
 
-- Chỉ làm việc với phiên chính có thư mục đã xác minh. Không tự dò dự án con, quét lịch sử hoặc gọi API model riêng. Không ghi prompt, câu trả lời, nội dung file hay output của tool vào nháp. Tên file vẫn có thể tiết lộ thông tin; bộ lọc chỉ chặn một số mẫu.
-- Hook `prompt` giữ ID tin nhắn và dấu băm trong RAM; `context` đối chiếu ID của tin nhắn người dùng, chỉ dựa vào dấu băm khi thiếu ID. Dữ liệu lịch sử được đánh dấu là chưa xác minh. Mỗi request có tối đa một khối, giới hạn 800 ký tự JSON trước khi escape, cộng nhãn hướng dẫn. Có thể được gửi lại trong các bước tiếp theo cùng lượt. Đây là dữ liệu gửi tới model, có tính token. Không sửa nội dung chat lưu trên đĩa.
-- Việc chọn ghi chú và nhận diện yêu cầu dựa vào từ khóa. Không cần lệnh cho các tình huống thông thường. Dùng `/remember`, `/checkpoint`, `/recall`, `/memo-review` khi cần chắc chắn hoặc xem lại. Checkpoint thủ công lưu được mục tiêu, lý do và bước tiếp theo; nháp chỉ có dấu vết sửa file. Sửa bằng terminal, công cụ ngoài hoặc một số đuôi file bị bỏ qua. Không tự biến nội dung AI sinh ra thành quy tắc.
-- `execute.after` ghi nháp ngay sau thao tác sửa thành công. Việc này vẫn có thể xảy ra khi sau đó cả phiên bị hủy. Không có ghi chú nào được coi là bằng chứng công việc đã xong.
+1. **`prompt`** keeps a message ID and a hash in memory. The plugin skips recognized opt-outs and manual memory commands.
+2. **`context`** checks the active user message against that ID, falling back to the hash if an ID is missing. It checks the session directory and excludes child sessions. Relevant notes are marked as untrusted historical data and added to the outgoing request. The saved chat stays unchanged.
+3. **`execute.after`** records recent edits only when a completed tool reports added or modified files in `result.metadata.files`. The plugin filters paths and skips deleted files, external paths, and unsupported file types. Edits made through a terminal or another application may be invisible to it.
 
-## Dọn và tắt
+The request can include up to two notes or a checkpoint and an edit draft. The budget is 800 UTF-16 code units of JSON before escaping, plus a short label. OpenCode may send the same context again during later tool steps. Included notes and paths may be processed by your model provider and count toward token usage.
 
-- `%LOCALAPPDATA%\OpenCodeMemoryAuto\` lưu nháp JSON dạng rõ. Một file cho mỗi cặp thư mục/phiên. Sau **14 ngày kể từ lần sửa được ghi nhận**, nháp không được truy xuất. Plugin dọn các nháp quá hạn của chính nó trên máy vào lượt hoạt động phù hợp, thông thường tối đa một lần/ngày trong mỗi lần nạp module. Không có cron, không dọn khi máy tắt. File lạ, liên kết hoặc JSON lỗi được bỏ qua. Không đụng kho Markdown `%LOCALAPPDATA%\OpenCodeNotes`, source, Git, lịch sử chat hay chỉ mục Context Mode.
-- Tạo file trống `memo.off` để tắt hook hoặc `memo.readonly` để chỉ đọc trong `%USERPROFILE%\.config\opencode\` (toàn cục) hoặc trong thư mục kho Markdown mà `/memo-review cho xem đường dẫn kho` hiển thị (riêng dự án). Xóa file cờ để bật lại. Cờ điều khiển plugin; các lệnh thủ công và skill độc lập vẫn dùng được. Việc tắt không xóa dữ liệu. Không đưa các cờ này vào repo.
-- Bản cài: `%USERPROFILE%\.config\opencode\plugins\project-memory\`. Muốn gỡ tự động hóa, di chuyển thư mục này ra ngoài `plugins`. Ba skill và bốn lệnh vẫn hoạt động. Muốn cài lại, chép cả `skills`, `commands`, `plugins` từ bộ này vào các thư mục tương ứng dưới `.config\opencode`, kiểm tra tên trùng trước. Không cần cài package npm.
+When a message suggests a lasting project rule, the plugin reminds the current agent to use `memo-save`. The agent decides whether the request is explicit enough. Ask for the saved note ID if the decision matters. The plugin does not train a model or turn past responses into permanent rules.
 
-## Kiểm chứng
+## Which project and session?
 
-Chạy `node auto-test.mjs` trong thư mục này, hoặc `node auto-test.mjs "$HOME\.config\opencode"` trong PowerShell để thử bản cài bằng hook giả lập và kho tạm. Các test khác ở [README](README.md). Trạng thái plugin đang hoạt động không đảm bảo model luôn làm theo lời nhắc. Hiệu quả cần được kiểm tra thêm trên những phiên sử dụng thực tế.
+Open the folder you want to work in. Each resolved directory has a separate store. Automatic lookup stays in that folder. From a parent workspace, manual commands can target a named child, for example `/recall for the demo-app folder`.
 
-Tham khảo: [OpenCode V2 server hooks](https://opencode.ai/docs/build/plugins/server/#hooks), [cài plugin](https://opencode.ai/docs/plugins/).
+When you ask to resume work, the plugin looks for a manual checkpoint up to 30 days old. It also prefers the current session's edit draft, then the latest valid draft in that folder. If several sessions are possible, the history flags that ambiguity. Confirm the target and inspect the current files before acting, especially after switching Git branches.
+
+Drafts contain a timestamp, a derived project/session identifier, and up to four filtered relative paths. They omit prompts, replies, file contents, and tool output. Paths can still reveal sensitive information. An edit may be recorded even if the overall turn is later cancelled. Deleted files are filtered out when resuming.
+
+## Search and storage limits
+
+- Each project holds up to 40 active notes, including one checkpoint. Each note is a single line of up to 420 UTF-16 code units.
+- Manual search checks IDs, note types, and content. An exact ID comes first, then results are ranked by matching terms and date. Search distinguishes `C`, `C++`, and `C#` and supports accent-insensitive Vietnamese text.
+- If no exact terms match, manual search can suggest prefixes of at least four Latin letters, such as `deploy` for `deployment`. Automatic recall skips prefix-only results. Synonyms can be missed.
+- Regular search returns three full notes per page and up to five short previews. An exhaustive scan returns eight notes per page without previews. Restart at page one if notes change during a scan.
+- With Context Mode available, skills can use `ctx_execute`, `ctx_resume`, and session-scoped `ctx_search`. Otherwise, PowerShell passes JSON to the local Node.js CLI. Both paths use the same Markdown store.
+
+## Retention and controls
+
+Manual notes are plain Markdown in `%LOCALAPPDATA%\OpenCodeNotes\<folder-id>\`. Ask `/memo-review show storage path` for the exact directory. Archiving moves a note into `archive/` and is reversible. Replacing a note overwrites its previous contents. There is no built-in encryption, synchronization, or version history.
+
+Temporary drafts are plain JSON in `%LOCALAPPDATA%\OpenCodeMemoryAuto\`. After 14 days without a recorded edit, a draft stops appearing in recall. During eligible activity, the plugin periodically removes expired, validated draft files across its own cache. It skips malformed files, links, and unrelated files. Cleanup does not touch Markdown notes, source files, Git history, OpenCode chats, or Context Mode indexes.
+
+For a persistent control, create an empty file in `%USERPROFILE%\.config\opencode\` for all projects, or in the specific project's **Markdown store** for just that project:
+
+| File | Effect |
+| --- | --- |
+| `memo.off` | Disable automatic memory hooks. |
+| `memo.readonly` | Allow automatic recall while suppressing automatic drafts and save reminders. |
+
+Remove the file to re-enable automation. These flags leave existing data intact. Manual commands and independent skill calls still work. A phrase such as “don't use memory” can skip automation for one turn, but natural-language detection is best effort. Use the flags for reliable control. Neither option disables chat history or Context Mode.
+
+## Troubleshooting
+
+- **Missing notes:** Check that you opened the same folder. Moving a folder changes its storage key. Check `/memo-review` for skipped files and `/recall` for older checkpoints.
+- **Unreadable notes:** `/memo-review` can identify malformed or filtered notes by ID when safe. After explicit approval, quarantine moves the original to `archive/`. Repair it locally before restoring it. Oversized or linked files require manual inspection. Keep private contents out of chat.
+- **Write lock:** The next write can recover a lock if its owner process has exited. For an unknown owner, stop all writers and inspect `.writing` in the affected store. Only after confirming no writer is active, rename the abandoned lock directory to preserve it for inspection.
+- **Verification:** `node auto-test.mjs` uses simulated hooks and temporary notes. `node auto-test.mjs "$HOME\.config\opencode"` tests the installed files. These checks do not establish how a particular model will respond in live sessions.

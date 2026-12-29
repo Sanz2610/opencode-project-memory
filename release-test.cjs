@@ -17,7 +17,7 @@ try {
   assert.ok(!fs.existsSync(path.join(dest,'skills')));
   assert.equal(fs.readFileSync(different,'utf8'),'custom');
   fs.unlinkSync(different);
-  assert.match(install(dest),/13 files/);
+  assert.match(install(dest),/16 files/);
   assert.match(install(dest),/0 files/);
   fs.writeFileSync(different,'older version');
   assert.throws(()=>install(dest,'uninstall'),/conflicting/);
@@ -43,6 +43,6 @@ try {
   install(dest,'uninstall');
   assert.equal(fs.existsSync(different),false);
   assert.equal(fs.readFileSync(canary,'utf8'),'untouched');
-  assert.match(install(dest),/13 files/);
+  assert.match(install(dest),/16 files/);
   console.log('PASS: isolated install, conflicts, reinstall, update, backup, uninstall, user configuration preserved.');
 } finally {fs.rmSync(temp,{recursive:true,force:true});}

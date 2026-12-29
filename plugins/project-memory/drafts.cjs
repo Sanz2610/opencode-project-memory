@@ -6,7 +6,7 @@ const hash = s => createHash('sha256').update(s).digest('hex').slice(0,24);
 const day = 86400000;
 const ttl = 14 * day;
 const tag = 'local-project-memory:derived:1';
-const filename = /^[a-f0-9]{24}\.[a-f0-9]{24}\.json$/;
+const filename = /^[a-f0-9]{24}\.(?:[a-f0-9]{24}\.)?[a-f0-9]{24}\.json$/;
 const stat = file => fs.lstatSync(file, {throwIfNoEntry:false});
 
 function safeName(name) {
@@ -34,12 +34,14 @@ function edited(root, e) {
   return out;
 }
 
-function store(root, clock = Date.now) {
+function store(root, provider, clock = Date.now) {
+  if (!provider) throw Error('Provider required for edit drafts.');
   const local = process.env.LOCALAPPDATA;
   if (!local || !path.isAbsolute(local)) throw Error('Local storage unavailable');
   const folder = path.join(local,'OpenCodeMemoryAuto');
   const project = hash(process.platform === 'win32' ? root.toLowerCase() : root);
-  const nameFor = id => `${project}.${hash(id)}.json`;
+  const prefix = `${project}.${hash(provider)}.`;
+  const nameFor = id => `${prefix}${hash(id)}.json`;
   function ready(create = false) {
     if (create && !stat(folder)) fs.mkdirSync(folder,{recursive:true});
     const s = stat(folder);
@@ -78,7 +80,7 @@ function store(root, clock = Date.now) {
     const ownName=session && nameFor(session);
     let best, own, count = 0;
     for (const name of fs.readdirSync(folder)) {
-      if (!name.startsWith(project+'.')) continue;
+      if (!name.startsWith(prefix)) continue;
       const d = read(name);
       if (!d || clock()-d.at > (session && name!==ownName ? day : ttl)) continue;
       d.files = d.files.filter(rel=>{
@@ -102,7 +104,7 @@ function store(root, clock = Date.now) {
     if (!ready()) return removed;
     for (const name of fs.readdirSync(folder)) {
       try {
-        if (!filename.test(name)) continue;
+        if (!name.startsWith(project+'.') || !filename.test(name)) continue;
         const file = path.join(folder,name);
         const s = stat(file);
         if (!s?.isFile() || clock()-s.mtimeMs <= ttl) continue;

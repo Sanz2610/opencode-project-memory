@@ -9,7 +9,7 @@ Give OpenCode a small, searchable memory for each project. Save decisions as loc
 
 Works with or without [Context Mode](https://github.com/mksglu/context-mode). No `npm install`, database setup, or background model required. Notes included in a request count toward token usage and may reach your model provider.
 
-**New in 1.3:** Memory starts locked for each project, including existing projects after an upgrade. Installation does not authorize access. [What your provider can see](PRIVACY.md) · [Security and reporting](SECURITY.md)
+**New in 1.5:** Manage permissions and notes in the [Desktop dashboard](#desktop-dashboard-experimental). Each project now defaults to 100 active notes. Automatic context still has an 800-character JSON budget. New stores start locked. Updates preserve existing grants. [Provider exposure](PRIVACY.md) · [Security](SECURITY.md)
 
 ## Install with an agent
 
@@ -41,9 +41,18 @@ These steps are for both agents and human users. Run them as your regular Window
 
 The installer checks for conflicting files before copying anything. If it finds a conflict, inspect the differences before proceeding. Installing this project requires no provider changes or Context Mode installation.
 
+## Desktop dashboard (experimental)
+
+1. In a local project session, open **Project Memory** from the side panel launcher or choose **Project Memory: Open dashboard** in the command palette. The Desktop shortcut is `/project-memory`. If missing, check **Settings → Extensions → Plugins** and reload the GUI plugin. Desktop may ask you to trust its `process` capability.
+2. Select **Load settings**. Check the resolved folder and the provider selected in the composer. Verify the provider endpoint independently. To enable automatic recall and edit drafts, choose **Trust current provider** and confirm. Change models and refresh to manage another provider.
+3. **Manual access** is a separate, broader grant. It enables skills, CLI and dashboard note management across **all providers** for that folder. Leave it off if you only want automatic recall. With it enabled, **Browse notes** shows IDs and dates first. Open a note to edit, reconfirm, archive or restore it. New notes use a lowercase hyphenated ID, for example `build-ci`.
+4. Choose **40**, **100** (default) or **200** under Storage. Lowering the limit keeps existing notes searchable and editable. Additions and restores stop until there is space. **Lock all** revokes both grants without deleting notes. Close the panel and start a new chat after revocation.
+
+The optional panel targets OpenCode Desktop GUI contract 1.22 and the standard Windows installation. It launches a short-lived Node process for each local action. It does not open a web port or post actions to chat. Use a trusted Node installation on PATH. The panel shows a snapshot: refresh after external changes. Use the terminal fallback below on unsupported clients or when process access is unavailable.
+
 ## Authorize a project (user action)
 
-Agents: leave permissions unchanged. Never run `set` or `lock` on the user's behalf. Tests use an isolated store.
+Agents: leave permissions unchanged. Never use the dashboard or helper scripts to grant yourself access. Tests use an isolated store.
 
 In your own PowerShell terminal, open the exact project directory. Check your provider's ID and endpoint in OpenCode first. Replace `example-provider` with the actual ID, **never an API key**.
 
@@ -61,6 +70,7 @@ This permits automatic hints and draft tracking for that provider ID. The four m
 | `node $access set example-provider --manual` | Also allow manual memory reads and writes **under any provider**. |
 | `node $access set --manual` | Manual access only, under any provider. |
 | `node $access lock` | Revoke both grants. Existing notes remain on disk. |
+| `node $access capacity 200` | Set the active note limit to 40, 100 or 200 independently of grants. |
 
 Manual tools have no verified provider identity. Enable `--manual` only if you trust every model and tool that might receive the results. Grants cover the entire project store. They persist across reinstalls. Start a new conversation after changing providers or revoking access. These controls govern the plugin, not an agent with unrestricted shell or filesystem access.
 
@@ -92,7 +102,7 @@ Use `<private>...</private>` to skip this plugin's automatic memory handling for
 | Data | Location | Retention |
 | --- | --- | --- |
 | Decisions, lessons, preferences, and manual checkpoint | `%LOCALAPPDATA%\OpenCodeNotes\` | Kept until you change or remove them. Checkpoints older than 30 days remain available through `/recall`. |
-| Temporary edit drafts | `%LOCALAPPDATA%\OpenCodeMemoryAuto\` | Expire 14 days after the last recorded edit. Cleanup runs during plugin activity. |
+| Temporary edit drafts | `%LOCALAPPDATA%\OpenCodeMemoryAuto\` | Scoped to one provider ID. Excluded after 14 days; disk cleanup needs eligible automatic activity. |
 
 Each folder has its own store. Git branches in the same folder share notes. Moving a project or switching machines does **not** transfer its memory. Files are plain text; keep credentials and sensitive data out of notes and filenames.
 
@@ -117,6 +127,8 @@ The tests use temporary data. Windows CI runs on Node.js 22 and 24.
 | `node contention.cjs` | Stress test with eight processes updating separate notes 300 times each |
 | `node release-test.cjs` | Clean install, conflicts, updates, backups, uninstall, simulated hooks, and standalone PowerShell use |
 | `node benchmark.cjs` | Retrieval calls, JSON size, and median cold vs. warm lookup time for 40 synthetic notes; this does not measure billed tokens |
+| `node scale-test.cjs` | 40/100/200 notes, ambiguous queries, cache bounds, latency, lowering capacity and restoring notes |
+| `node panel-test.cjs` | Simulated Desktop controls driving the installed Node helper in a temporary Windows profile |
 
 ## License
 

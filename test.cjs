@@ -24,6 +24,7 @@ try {
     fs.writeFileSync(path.join(home,'access.json'),JSON.stringify({version:1,manual:true,providers:['test']}));
   }
   for(const dir of [cwd,'Một','other']) authorize(dir);
+  fs.writeFileSync(path.join(call({op:'where'}).home,'capacity.txt'),'40');
   assert.equal(call({}).total, 0);
   assert.throws(() => call({root:'..'}));
   assert.throws(() => call({root:'absent'}), /inaccessible/);

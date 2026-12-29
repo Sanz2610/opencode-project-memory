@@ -24,8 +24,9 @@ function request(id,body) {
 const resultFor = (...paths)=>({metadata:{files:paths.map(file=>({file,status:'modified',patch:'dummy-body',additions:1,deletions:0}))},content:[]});
 const hooks={};
 const hook=(name,fn)=>{assert.equal(hooks[name],undefined);hooks[name]=fn};
-async function turn(body,id='main') {
+async function turn(body,id='main',provider='test') {
   const e=request(id,body);
+  e.model.providerID=provider;
   await hooks.prompt({sessionID:id,messageID:e.messages[0].id,prompt:{text:body}});
   await hooks.context(e);
   return e;
@@ -175,9 +176,9 @@ try {
   } finally { Date.now=now; }
   await turn(text);
   await Promise.all([hooks['execute.after'](event),hooks['execute.after'](event)]);
-  const live=cache.store(root);
+  const live=cache.store(root,'test');
   assert.deepEqual(live.latest().files,['app.js']);
-  assert.equal(cache.store(other).latest(),undefined);
+  assert.equal(cache.store(other,'test').latest(),undefined);
   assert.equal(fs.readdirSync(folder).length,1);
   const file=path.join(folder,fs.readdirSync(folder)[0]);
   const raw=fs.readFileSync(file,'utf8');
@@ -188,6 +189,13 @@ try {
   assert.match(hint,/app\.js/);
   assert.match(hint,/schema/);
   assert.match(hint,/sameSession/);
+  fs.writeFileSync(accessFile,JSON.stringify({version:1,manual:false,providers:['alternate']}));
+  for(const id of ['main','fresh']) {
+    const switched=JSON.stringify(await turn(resume,id,'alternate'));
+    assert.match(switched,/schema/);
+    assert.doesNotMatch(switched,/app\.js|sameSession|crossSession/);
+  }
+  fs.writeFileSync(accessFile,originalPolicy);
   fs.writeFileSync(path.join(root,'second.js'),'dummy');
   await turn('Sửa file khác','second');
   await hooks['execute.after']({...event,sessionID:'second',tool:'edit',result:resultFor('second.js')});
@@ -237,12 +245,12 @@ try {
   assert.equal(notes({op:'get',id:'checkpoint'},root).text,'Dừng ở schema.');
   assert.deepEqual(fs.readFileSync(path.join(home,'checkpoint.md')),initial);
   const stale=JSON.parse(raw);
-  const after=hours=>cache.store(root,()=>stale.at+hours*3600000);
+  const after=hours=>cache.store(root,'test',()=>stale.at+hours*3600000);
   assert.ok(after(2).latest('fresh').crossSession);
   assert.equal(after(25).latest('fresh'),undefined);
   assert.ok(after(25).latest('main').sameSession);
   let time=stale.at+cache.ttl;
-  const later=cache.store(root,()=>time);
+  const later=cache.store(root,'test',()=>time);
   const canary=path.join(folder,'a'.repeat(24)+'.'+'b'.repeat(24)+'.json');
   fs.writeFileSync(canary,'{"foreign":true}');
   const hardlink=path.join(folder,'c'.repeat(24)+'.'+'d'.repeat(24)+'.json');
@@ -255,7 +263,7 @@ try {
   assert.ok(later.latest());
   time+=100000;
   fs.writeFileSync(path.join(other,'keep.py'),'ok');
-  cache.store(other,()=>time).write('other',['keep.py']);
+  cache.store(other,'test',()=>time).write('other',['keep.py']);
   assert.equal(later.latest(),undefined);
   assert.equal(later.sweep(),2);
   assert.equal(later.sweep(),0);
@@ -263,7 +271,7 @@ try {
   assert.equal(fs.existsSync(canary),true);
   assert.equal(fs.existsSync(hardlink),true);
   assert.equal(fs.existsSync(external),true);
-  assert.deepEqual(cache.store(other,()=>time).latest().files,['keep.py']);
+  assert.deepEqual(cache.store(other,'test',()=>time).latest().files,['keep.py']);
   assert.deepEqual(fs.readFileSync(path.join(home,'checkpoint.md')),initial);
   stop();
   console.log('PASS: hooks, user input, repeated calls, isolated scopes, read-only/off, temporary drafts, TTL, malformed canary and durable checkpoint.');

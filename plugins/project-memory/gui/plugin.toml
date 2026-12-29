@@ -1,0 +1,7 @@
+id = "local-project-memory"
+name = "Project Memory"
+version = "1.5.0"
+contract = "1.22"
+entry = "init.js"
+description = "Manage local project permissions, capacity and notes"
+capabilities = ["process"]

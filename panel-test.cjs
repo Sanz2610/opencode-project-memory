@@ -1,0 +1,146 @@
+'use strict';
+// Exercise native panel callbacks against the installed Node helper in a fake profile.
+const assert=require('node:assert/strict');
+const path=require('node:path'),fs=require('node:fs'),os=require('node:os');
+const {execFileSync}=require('node:child_process');
+const vm=require('node:vm');
+const install=require('./install.cjs');
+const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'memo-panel-'));
+const dest=path.join(tmp,'.config','opencode');
+const env={...process.env,LOCALAPPDATA:tmp,USERPROFILE:tmp,HOME:tmp};
+async function test() {
+  install(dest);
+  const gui=path.join(dest,'plugins/project-memory/gui');
+  const spec=fs.readFileSync(path.join(gui,'plugin.toml'),'utf8');
+  assert.match(spec,/capabilities = \["process"\]/);
+  const root=path.join(tmp,'Ứng dụng & test');
+  fs.mkdirSync(root);
+  let folder=root,providerId='alpha',server='local',panel,command,job,version=0,calls=0,reroute;
+  const editors=[];
+  const services={
+    Servers:{Current:()=>server},
+    Sessions:{RoutedChanged:{Connect:fn=>reroute=fn}},
+    Layout:{OpenPanel:id=>assert.equal(id,'memory')},
+    Composer:{Active:()=>true,Directory:()=>folder,Model:()=>({providerId})},
+    Process:{RunAsync:async spec=>{
+      calls++;
+      assert.equal(spec.program,'node');
+      assert.equal(spec.cwd,undefined);
+      assert.doesNotMatch(spec.args.join(' '),/Ứng dụng|alpha|canary/);
+      const stdout=execFileSync(process.execPath,Array.from(spec.args),{
+        env:{...env,...spec.env},cwd:tmp,input:spec.stdin,encoding:'utf8',
+      });
+      return {ok:true,stdout};
+    }},
+  };
+  const ctx={
+    GetService:key=>services[key],
+    CreateSignal:()=>({Fire:()=>version++,Version:()=>version}),
+    CreateEditor:value=>{
+      const editor={Text:()=>value,SetText:v=>{value=v;version++},Version:()=>version};
+      editors.push(editor);
+      return editor;
+    },
+    AddCommand:c=>command=c,AddPanel:p=>panel=p,
+  };
+  const ui={col:(_,items)=>items,row:(_,items)=>items,button:b=>b,text:text=>({text}),field:()=>({})};
+  const sandbox={module:{},task:{spawn:fn=>job=fn()},require:id=>{
+    if(id==='@opencode/ui')return ui;
+    assert.equal(id,'@opencode/plugin');
+    return {defineWindow:fn=>fn};
+  }};
+  vm.runInNewContext(fs.readFileSync(path.join(gui,'init.js'),'utf8'),sandbox);
+  sandbox.module.exports(ctx);
+  command.run();
+  assert.equal(panel.mobile.kind,'menu');
+  const view={Handler:fn=>fn,Memo:(_id,_key,fn)=>fn()};
+  const draw=()=>[panel.render(view,{active:true,sessionId:'s',directory:folder})].flat(Infinity);
+  const button=text=>draw().find(el=>el.text===text && el.onPress);
+  const click=async text=>{
+    const b=button(text);
+    assert.ok(b,'Missing button: '+text);
+    job=null;
+    b.onPress();
+    await job;
+  };
+  const confirm=async text=>{await click(text);await click('Confirm')};
+  const shows=text=>draw().some(el=>el.text?.includes(text));
+  assert.ok(button('Load settings'));
+  assert.equal(calls,0);
+  await click('Load settings');
+  assert.ok(!button('Browse notes'));
+  assert.ok(button('100'));
+  await click('Trust current provider');
+  const stale=button('Confirm');
+  providerId='beta';
+  stale.onPress();
+  assert.equal(calls,1);
+  assert.ok(button('Load settings'));
+  await click('Load settings');
+  await confirm('Trust current provider');
+  assert.ok(button('Remove beta'));
+  await confirm('200');
+  assert.ok(button('Remove beta'));
+  const invoke=payload=>JSON.parse(execFileSync(process.execPath,[path.join(dest,'skills/memo-recall/panel.cjs')],
+    {env,cwd:tmp,input:JSON.stringify({directory:root,...payload}),encoding:'utf8'}));
+  const status=invoke({action:'status'});
+  assert.equal(status.capacity,200);
+  assert.equal(status.policy.manual,false);
+  assert.deepEqual(status.policy.providers,['beta']);
+  assert.ok(invoke({project:status.project,action:'list'}).error);
+  assert.ok(invoke({project:status.project,action:'trust',provider:'other',policy:null}).error);
+  assert.ok(invoke({project:tmp,action:'manual',policy:status.policy}).error);
+  await confirm('Enable manual access');
+  await click('Browse notes');
+  await click('New note');
+  editors[0].SetText('sample-rule');
+  editors[1].SetText('secret=fictional-canary');
+  await confirm('Save');
+  assert.ok(shows('sensitive'));
+  assert.equal(editors[1].Text(),'secret=fictional-canary');
+  panel.onFocus({sessionId:'s'});
+  await job;
+  assert.equal(editors[0].Text(),'sample-rule');
+  editors[1].SetText('Dữ liệu canary.');
+  await confirm('Save');
+  assert.ok(!shows('canary'));
+  await click('sample-rule');
+  assert.ok(shows('canary'));
+  panel.onFocus({sessionId:'s'});
+  assert.ok(!shows('canary'));
+  await click('Load settings');
+  await click('Browse notes');
+  await click('sample-rule');
+  folder=tmp;
+  reroute();
+  assert.ok(!shows('canary'));
+  folder=root;
+  assert.ok(!shows('canary'));
+  await click('Load settings');
+  await click('Browse notes');
+  await click('sample-rule');
+  await click('Edit');
+  editors[1].SetText('Updated canary.');
+  await confirm('Save');
+  await click('sample-rule');
+  assert.ok(shows('Updated canary.'));
+  await confirm('Reconfirm');
+  await click('sample-rule');
+  await confirm('Archive');
+  await click('Archive');
+  await click('sample-rule');
+  await confirm('Restore');
+  await click('Active');
+  assert.ok(button('sample-rule'));
+  await click('Settings');
+  await confirm('Lock all');
+  assert.ok(!button('Browse notes'));
+  assert.ok(!button('Remove beta'));
+  assert.ok(invoke({project:status.project,action:'get',id:'sample-rule'}).error);
+  server='remote';
+  assert.ok(!button('Load settings'));
+  panel.onClose();
+  assert.ok(editors.every(ed=>ed.Text()===''));
+  console.log('PASS: simulated Desktop controls, real isolated Node actions, project and provider switching, review and revocation.');
+}
+test().finally(()=>fs.rmSync(tmp,{recursive:true,force:true}));

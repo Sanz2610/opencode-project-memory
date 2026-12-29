@@ -7,7 +7,15 @@ const { createHash, randomUUID } = require('node:crypto');
 const hash = s => createHash('sha256').update(s).digest('hex').slice(0, 24);
 const slug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const kinds = ['decision', 'lesson', 'preference', 'checkpoint'];
-const limit = 40;
+function capacity(home) {
+  const file=path.join(home,'capacity.txt');
+  const s=inspect(file);
+  if (!s) return 100;
+  check(s.isFile() && s.nlink===1 && s.size<=16,'Invalid capacity file.');
+  const value=fs.readFileSync(file,'utf8').trim();
+  check(['40','100','200'].includes(value),'Invalid capacity.');
+  return Number(value);
+}
 const today = () => new Date().toISOString().slice(0, 10);
 const fold = s => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
 const token = /[\p{L}\p{M}\p{N}]+(?:\+\+|#)?/gu;
@@ -18,8 +26,18 @@ const shortTech = new Set('api aws bun c# c++ cli css deno dns git html http jav
 function selectHints(rows, terms) {
   const now = Date.now();
   const ranked = [];
+  // Index both sides once, including old rules that are not themselves eligible.
+  const conflicts = new Set();
+  const values = new Map();
+  for (const row of rows) {
+    if (row.kind==='checkpoint') continue;
+    for(const [key,value] of ruleParts(row.text)) {
+      if (values.has(key) && values.get(key)!==value) conflicts.add(key);
+      values.set(key,value);
+    }
+  }
   for (const {id,kind,date,text,confirmed} of rows) {
-    if (kind==='checkpoint') continue;
+    if (kind==='checkpoint' || (conflicts.size && ruleParts(text).some(([key])=>conflicts.has(key)))) continue;
     const age = Math.floor((now-Date.parse(date))/86400000);
     if (age < 0) continue;
     const ids = id.split('-');
@@ -33,26 +51,31 @@ function selectHints(rows, terms) {
     ranked.push({id,date,text,rank,strong,trust:confirmed && age<90 && hits.length>0});
   }
   ranked.sort((a,b)=>b.rank-a.rank||a.id.localeCompare(b.id));
-  const eligible = ranked.filter(r=>!rows.some(other=>other.kind!=='checkpoint' &&
-    other.id!==r.id && opposed(other.text,r.text)));
-  const exact=eligible.find(r=>r.id===terms.join('-'));
-  const trusted=eligible.find(r=>r.trust);
-  const first=trusted || exact || eligible[0];
+  const exact=ranked.find(r=>r.id===terms.join('-'));
+  const trusted=ranked.find(r=>r.trust && (r.strong || !ranked[0].strong));
+  const first=trusted || exact || ranked[0];
   if (!first) return [];
-  const second=exact===first ? undefined : eligible.find(r=>r.strong && r.text!==first.text);
+  // Do not choose an arbitrary subset of a tied group based on filename.
+  if (!trusted && !exact && ranked[first.strong?2:1]?.rank===first.rank) return [];
+  const rest=ranked.filter(r=>r.strong && r.text!==first.text);
+  const second=exact===first ? undefined : exact ||
+    (rest[0]?.rank===rest[1]?.rank && !rest[0]?.trust ? undefined : rest[0]);
   return [first,second].filter(Boolean).map(({id,date,text,trust})=>
     ({id,date,text,...(trust?{confirmed:true}:{})}));
 }
 
 // Flag only simple, explicit contradictions. Leave interpretation to the user.
-function opposed(a,b) {
-  const assignment = s => /^([\w.-]+)\s*=\s*([^\s=]+)$/.exec(s.trim());
-  const x=assignment(a), y=assignment(b);
-  if (x && y) return x[1]===y[1] && x[2]!==y[2];
+function ruleParts(text) {
+  const assignment=/^([\w.-]+)\s*=\s*([^\s=]+)$/.exec(text.trim());
   const negative = /^(?:never|do not|don['’]?t|đừng|không)\s+/iu;
-  const rule = s=>s.trim().replace(/[.!]$/,'').toLowerCase();
-  const l=rule(a),r=rule(b);
-  return negative.test(l)!==negative.test(r) && l.replace(negative,'')===r.replace(negative,'');
+  const rule=text.trim().replace(/[.!]$/,'').toLowerCase();
+  const parts=[['rule:'+rule.replace(negative,''),negative.test(rule)]];
+  if (assignment) parts.push(['setting:'+assignment[1],assignment[2]]);
+  return parts;
+}
+function opposed(a,b) {
+  const other=ruleParts(b);
+  return ruleParts(a).some(([x,l])=>other.some(([y,r])=>x===y && l!==r));
 }
 
 function preview({id, text}, terms) {
@@ -151,6 +174,7 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
   const rights=require('./access.cjs')(home,automatic?.provider);
   check(automatic ? rights.auto : rights.manual, 'Project memory locked. Only the user can authorize access in a local terminal.');
   if (op === 'where') return { project, home };
+  const limit=mode==='hints' ? capacity(home) : undefined;
   function file(dir, name) {
     check(typeof name === 'string' && name.length <= 48 && slug.test(name) &&
       !/^(con|prn|aux|nul|com\d|lpt\d)$/.test(name), 'Invalid note id.');
@@ -192,6 +216,7 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
     if (hintsCache && mode==='hints') {
       const livePaths = new Set(all.map(n=>path.join(folder,n)));
       for (const p of hintsCache.keys()) if (!livePaths.has(p)) hintsCache.delete(p);
+      while (hintsCache.size>limit) hintsCache.delete(hintsCache.keys().next().value);
     }
     const terms = [...new Set(words(q))];
     check(!q.trim() || terms.length, 'Use at least one letter or digit.');
@@ -254,6 +279,7 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
   const lock = path.join(home, '.writing');
   const release = acquire(lock);
   try {
+    check(require('./access.cjs')(home).manual,'Project memory locked.');
     const src = op === 'restore' ? cold : live;
     check(!quarantine || (op === 'archive' && quarantine === true), 'Quarantine is archive-only.');
     let current;
@@ -283,7 +309,10 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
       }
     }
     if (op==='confirm' && current.confirmed && current.date===today()) return {scope,id,op,rev,unchanged:true};
-    if (!inspect(live)) check(names(home).length < limit, '40 active notes; review before adding.');
+    if (!inspect(live)) {
+      const max=capacity(home);
+      check(names(home).length < max, `${max} active notes maximum; review before adding.`);
+    }
     if (op === 'save' || op==='confirm') {
       check(!inspect(cold), 'ID archived. Restore it or choose a different ID.');
       const date=today();
@@ -305,6 +334,13 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
   }
 }
 module.exports = run;
+module.exports.capacity = capacity;
+module.exports.locked = (home,fn)=>{
+  for (const dir of [path.dirname(home),home]) inspect(dir);
+  fs.mkdirSync(home,{recursive:true});
+  const release=acquire(path.join(home,'.writing'));
+  try { return fn(); } finally { release(); }
+};
 // Used only by the local server plugin. Never change the server's process.cwd().
 module.exports.inProject = (directory, request, hintsCache, provider) => {
   check(path.isAbsolute(directory) && ['where','get','find'].includes(request.op), 'Read-only project lookup.');

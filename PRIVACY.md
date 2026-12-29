@@ -1,11 +1,12 @@
 # Privacy and data flow
 
-This describes **v1.3.0**. Local storage does not guarantee local inference. When you use a hosted model, assume it can receive recalled information.
+This describes **v1.5.0**. Local storage does not guarantee local inference. When you use a hosted model, assume it can receive recalled information.
 
 | Path | Data that may reach the model |
 | --- | --- |
 | Automatic recall | Selected note IDs, dates, confirmation status and text. Resume requests can include checkpoint text, timestamps and relative paths of recently edited files. |
 | Manual commands and skills | Requests and tool results, including full notes, archive entries, revisions or local paths. A multi-page search can expose more data than automatic recall. |
+| Desktop panel | Actions use a local Node helper via stdin/stdout. No chat message or inference request is created by the panel. The process capability is powerful; review the plugin before approving it. |
 | Other OpenCode tools | Anything the agent reads through tools available under its permissions, including direct file reads. The plugin does not mediate these tools. |
 
 The automatic hook adds context to outgoing model requests. It does not rewrite the underlying user message in stored chat. A provider may see the same context again during tool steps. The model may quote it in a response or pass it to another tool. Check the host, other plugins, gateway and provider for their own logging, retention and training policies.
@@ -14,7 +15,11 @@ The plugin does not run a separate background model or send its own analytics. I
 
 ## Project grants
 
-The [local authorization command](README.md#authorize-a-project-user-action) writes `access.json` inside the current folder's Markdown store, outside the repository. Missing, invalid or unreadable policies deny access. The installer does not create grants. The policy remains after uninstall.
+The [local authorization command](README.md#authorize-a-project-user-action) and [Desktop dashboard](README.md#desktop-dashboard-experimental) write `access.json` inside the current folder's Markdown store, outside the repository. Missing, invalid or unreadable policies deny access. The installer does not create grants. The policy remains after uninstall.
+
+The panel reads settings on demand and requires manual permission to browse or change notes. Its command and panel use the local Desktop server only. Data can remain visible until refreshed or closed. Close the panel after use. Revocation does not redact past outputs or stop operations already in flight.
+
+Provider-specific draft filenames prevent automatic reuse across provider IDs. Reauthorizing the same ID can make an unexpired draft available again. Notes and saved checkpoints are shared within the folder. A different model or endpoint under a trusted ID inherits the same automatic grant.
 
 - Automatic recall checks the exact, case-sensitive provider ID supplied by OpenCode for each model request. A missing ID or a provider change stops further automatic hints for that turn. Draft writes recheck the grant for the last authorized request. Tool events may lack provider identity.
 - Manual tools (including `ctx_execute` and the Node CLI) cannot verify who receives results. They require a separate `--manual` grant. **This is not scoped to an allowlisted provider.** It enables the save skill, search, archive access and writes across providers in that folder.

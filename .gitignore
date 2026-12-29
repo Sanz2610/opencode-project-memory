@@ -14,6 +14,10 @@
 !race.cjs
 !contention.cjs
 !benchmark.cjs
+!scale-test.cjs
+!panel-test.cjs
+!plugins/project-memory/gui/init.js
+!plugins/project-memory/gui/plugin.toml
 !standalone-test.ps1
 !commands/*.md
 !skills/memo-*/SKILL.md

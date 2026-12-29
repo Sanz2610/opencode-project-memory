@@ -1,0 +1,168 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'memo-auto-'));
+const origin=process.cwd();
+process.env.LOCALAPPDATA=tmp;
+process.env.USERPROFILE=tmp;
+process.env.HOME=tmp;
+const modules = process.argv[2] ? pathToFileURL(path.resolve(process.argv[2]) + path.sep) : new URL('./',import.meta.url);
+const load = async file=>(await import(new URL(file,modules))).default;
+const plugin=await load('plugins/project-memory/index.js');
+const notes=await load('skills/memo-recall/notes.cjs');
+const cache=await load('plugins/project-memory/drafts.cjs');
+const root=path.join(tmp,'Dự án A'), other=path.join(tmp,'B');
+const folder=path.join(tmp,'OpenCodeMemoryAuto');
+for(const dir of [root,other]) fs.mkdirSync(dir);
+const text='Sửa phần SQLite giúp tui';
+const resume='Làm tiếp hôm qua đi';
+function request(id,body) {
+  return {sessionID:id,system:[],messages:[{id:'msg-'+cache.hash(body),role:'user',content:[{type:'text',text:body}]}]};
+}
+const resultFor = (...paths)=>({metadata:{files:paths.map(file=>({file,status:'modified',patch:'dummy-body',additions:1,deletions:0}))},content:[]});
+const hooks={};
+const hook=(name,fn)=>{assert.equal(hooks[name],undefined);hooks[name]=fn};
+async function turn(body,id='main') {
+  const e=request(id,body);
+  await hooks.prompt({sessionID:id,messageID:e.messages[0].id,prompt:{text:body}});
+  await hooks.context(e);
+  return e;
+}
+try {
+  process.chdir(root);
+  notes({op:'save',id:'sqlite',kind:'decision',text:'Dùng SQLite cho dữ liệu local.'});
+  notes({op:'save',id:'checkpoint',kind:'checkpoint',text:'Dừng ở schema.'});
+  const {home}=notes({op:'where'});
+  const initial=fs.readFileSync(path.join(home,'checkpoint.md'));
+  process.chdir(other);
+  notes({op:'save',id:'sqlite',kind:'lesson',text:'SQLite other project only'});
+  const stop=await plugin.setup({location:{directory:root},tool:{hook}, session:{hook,
+    get:async ({sessionID:id})=>({id,parentID:id==='child'?'parent':undefined,
+      location:{directory:id==='foreign'?other:root}})}});
+  const first=await turn(text);
+  const parts=first.messages[0].content;
+  assert.equal(parts.length,2);
+  assert.match(parts[0].text,/Dùng SQLite/);
+  assert.doesNotMatch(parts[0].text,/other project/);
+  assert.equal(parts[1].text,text);
+  await hooks.context(first);
+  assert.equal(first.messages[0].content.length,2);
+  const again=request('main',text);
+  await hooks.context(again);
+  assert.deepEqual(again,first);
+  const changed=request('main','Sửa phần khác');
+  await hooks.context(changed);
+  assert.deepEqual(changed,request('main','Sửa phần khác'));
+  const rewritten=request('main',text);
+  rewritten.messages[0].content[0].text='Sửa SQLite sau khi thay đổi prompt';
+  await hooks.prompt({sessionID:'main',messageID:rewritten.messages[0].id,prompt:{text}});
+  await hooks.context(rewritten);
+  assert.match(rewritten.messages[0].content[0].text,/Dùng SQLite/);
+  const unrelated=request('main',text);
+  unrelated.messages[0].id='different-id';
+  await hooks.context(unrelated);
+  assert.equal(unrelated.messages[0].content.length,1);
+  const blocked=request('main',text);
+  blocked.messages[0].content[0].text='Đừng lưu SQLite';
+  await hooks.context(blocked);
+  assert.equal(blocked.messages[0].content.length,1);
+  for (const id of ['child','foreign']) assert.deepEqual(await turn(text,id),request(id,text));
+  for (const s of ['chào ông','/recall sqlite','đừng dùng bộ nhớ SQLite','đừng lưu SQLite','không ghi nhớ SQLite',
+    'không cần dùng bộ nhớ SQLite', "don't use memory SQLite", 'dont remember this SQLite',
+    'don’t save anything SQLite', 'forget this session SQLite']) {
+    assert.deepEqual(await turn(s),request('main',s));
+    await hooks['execute.after']({id:'blocked',tool:'patch',sessionID:'main',status:'completed',
+      result:resultFor('app.js')});
+    assert.ok(!fs.existsSync(folder));
+  }
+  const ask=await turn('Từ nay dùng SQLite nha');
+  assert.match(ask.system[0].text,/memo-save/);
+  assert.equal(ask.messages[0].content.length,1);
+  assert.ok(!fs.existsSync(folder));
+  for (const f of ['app.js','.env','credentials.json','secret.js']) fs.writeFileSync(path.join(root,f),'dummy-body');
+  const input={patchText:'*** Begin Patch\n*** Update File: app.js\n+dummy-body\n*** Update File: .env\n*** Update File: credentials.json\n*** Update File: secret.js\n*** End Patch'};
+  const event={tool:'renamed-patch',input,sessionID:'main',messageID:'assistant-msg',id:'call',status:'completed',
+    result:resultFor('app.js','.env','credentials.json','secret.js')};
+  fs.writeFileSync(path.join(other,'file.js'),'outside');
+  assert.deepEqual(cache.edited(root,{...event,tool:'write',result:resultFor(path.join(other,'file.js'))}),[]);
+  assert.deepEqual(cache.edited(root,{...event,result:resultFor('../B/file.js')}),[]);
+  const deleted=resultFor('app.js');
+  deleted.metadata.files[0].status='deleted';
+  for (const opts of [{status:'error'},{result:deleted},{sessionID:'child'},{sessionID:'foreign'},{result:{}},{result:resultFor('../B/file.js')}]) {
+    await hooks['execute.after']({...event,...opts});
+    assert.ok(!fs.existsSync(folder));
+  }
+  await Promise.all([hooks['execute.after'](event),hooks['execute.after'](event)]);
+  const live=cache.store(root);
+  assert.deepEqual(live.latest().files,['app.js']);
+  assert.equal(cache.store(other).latest(),undefined);
+  assert.equal(fs.readdirSync(folder).length,1);
+  const file=path.join(folder,fs.readdirSync(folder)[0]);
+  const raw=fs.readFileSync(file,'utf8');
+  assert.doesNotMatch(raw,/dummy-body|credentials|secret|SQLite|main|\.env/);
+  await hooks['execute.after'](event);
+  assert.equal(fs.readFileSync(file,'utf8'),raw);
+  const hint=(await turn(resume)).messages[0].content[0].text;
+  assert.match(hint,/app\.js/);
+  assert.match(hint,/schema/);
+  assert.match(hint,/sameSession/);
+  fs.writeFileSync(path.join(root,'second.js'),'dummy');
+  await turn('Sửa file khác','second');
+  await hooks['execute.after']({...event,sessionID:'second',tool:'edit',result:resultFor('second.js')});
+  const a=(await turn(resume)).messages[0].content[0].text;
+  const b=(await turn(resume,'second')).messages[0].content[0].text;
+  assert.match(a,/app\.js/);
+  assert.doesNotMatch(a,/second\.js/);
+  assert.match(b,/second\.js/);
+  assert.doesNotMatch(b,/app\.js/);
+  assert.match((await turn(resume,'fresh')).messages[0].content[0].text,/multipleSessions/);
+  fs.unlinkSync(path.join(root,'second.js'));
+  assert.doesNotMatch((await turn(resume,'second')).messages[0].content[0].text,/second\.js/);
+  fs.writeFileSync(path.join(root,'second.js'),'dummy');
+  fs.writeFileSync(path.join(home,'checkpoint.md'),'# checkpoint | 2019-01-01\n\nOld plan.\n');
+  assert.doesNotMatch((await turn(resume)).messages[0].content[0].text,/Old plan/);
+  assert.equal(notes.inProject(root,{op:'get',id:'checkpoint'}).text,'Old plan.');
+  fs.writeFileSync(path.join(home,'checkpoint.md'),initial);
+  await turn('Đừng lưu tiến độ lần này');
+  await hooks['execute.after']({...event,id:'do-not-save',tool:'edit',result:resultFor('second.js')});
+  assert.equal(fs.readFileSync(file,'utf8'),raw);
+  fs.writeFileSync(path.join(home,'memo.readonly'),'');
+  assert.equal((await turn('Từ nay dùng SQLite')).system.length,0);
+  await hooks['execute.after']({...event,id:'readonly',tool:'write',input:{path:'app.js'}});
+  assert.equal(fs.readFileSync(file,'utf8'),raw);
+  fs.writeFileSync(path.join(home,'memo.off'),'');
+  assert.deepEqual(await turn(text),request('main',text));
+  assert.deepEqual(fs.readFileSync(path.join(home,'checkpoint.md')),initial);
+  const stale=JSON.parse(raw);
+  let time=stale.at+cache.ttl;
+  const later=cache.store(root,()=>time);
+  const canary=path.join(folder,'a'.repeat(24)+'.'+'b'.repeat(24)+'.json');
+  fs.writeFileSync(canary,'{"foreign":true}');
+  const hardlink=path.join(folder,'c'.repeat(24)+'.'+'d'.repeat(24)+'.json');
+  const external=path.join(tmp,'external.json');
+  fs.writeFileSync(external,JSON.stringify({...stale,name:path.basename(hardlink)}));
+  fs.linkSync(external,hardlink);
+  fs.utimesSync(external,new Date(0),new Date(0));
+  fs.utimesSync(canary,new Date(0),new Date(0));
+  assert.equal(later.sweep(),0);
+  assert.ok(later.latest());
+  time+=100000;
+  fs.writeFileSync(path.join(other,'keep.py'),'ok');
+  cache.store(other,()=>time).write('other',['keep.py']);
+  assert.equal(later.latest(),undefined);
+  assert.equal(later.sweep(),2);
+  assert.equal(later.sweep(),0);
+  assert.equal(fs.existsSync(file),false);
+  assert.equal(fs.existsSync(canary),true);
+  assert.equal(fs.existsSync(hardlink),true);
+  assert.equal(fs.existsSync(external),true);
+  assert.deepEqual(cache.store(other,()=>time).latest().files,['keep.py']);
+  assert.deepEqual(fs.readFileSync(path.join(home,'checkpoint.md')),initial);
+  stop();
+  console.log('PASS: hooks, user input, repeated calls, isolated scopes, read-only/off, temporary drafts, TTL, malformed canary and durable checkpoint.');
+} finally {
+  process.chdir(origin);
+  fs.rmSync(tmp,{recursive:true,force:true});
+}

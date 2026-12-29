@@ -47,6 +47,16 @@ try {
   assert.match(parts[0].text,/Dùng SQLite/);
   assert.doesNotMatch(parts[0].text,/other project/);
   assert.equal(parts[1].text,text);
+  for(const body of ['Tui muốn tiếp tục phát triển plugin','continue improving SQLite','What happened yesterday?',
+    'cảm ơn nhé, được rồi', 'How was the weather hôm qua?', 'help me write a resume']) {
+    const response=await turn(body,'noise');
+    assert.doesNotMatch(JSON.stringify(response),/Dừng ở schema/);
+    if (body.includes('SQLite')) assert.match(JSON.stringify(response),/Dùng SQLite/);
+    else assert.deepEqual(response,request('noise',body));
+  }
+  for(const body of ['resume where we left off','làm tiếp đi','hôm qua tới đâu rồi','Tiep tuc nha']) {
+    assert.match((await turn(body,'resume')).messages[0].content[0].text,/Dừng ở schema/);
+  }
   await hooks.context(first);
   assert.equal(first.messages[0].content.length,2);
   const again=request('main',text);

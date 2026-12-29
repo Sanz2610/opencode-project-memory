@@ -13,6 +13,47 @@ const fold = s => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replac
 const token = /[\p{L}\p{M}\p{N}]+(?:\+\+|#)?/gu;
 const words = s => (s.match(token) || []).map(fold).filter(Boolean);
 const prefix = (t, word) => t.length >= 4 && /^[a-z]+$/.test(t) && word.startsWith(t);
+// Rank only automatic hints; interactive searches still cover old notes.
+function selectHints(rows, terms) {
+  const now = Date.now();
+  const ranked = [];
+  for (const {id,kind,date,text} of rows) {
+    if (kind==='checkpoint') continue;
+    const age = Math.floor((now-Date.parse(date))/86400000);
+    if (age < 0) continue;
+    const ids = id.split('-');
+    const body = new Set(words(text));
+    const hits = terms.filter(t=>ids.includes(t)||body.has(t));
+    const direct = ids.every(t=>terms.includes(t));
+    const strong = direct || hits.length>=2;
+    const half = kind==='lesson'?45:90;
+    if (!strong && (age>=half*2 || !hits.some(t=>ids.includes(t)||t.length>=5||t==='c++'||t==='c#'))) continue;
+    const rank = hits.length*4 + Number(direct)*2 + 2**(-age/half);
+    ranked.push({id,date,text,rank});
+  }
+  ranked.sort((a,b)=>b.rank-a.rank||a.id.localeCompare(b.id));
+  const exact=ranked.find(r=>r.id===terms.join('-'));
+  const result=[];
+  for (const {id,date,text} of exact?[exact]:ranked) {
+    if (result.some(r=>r.text===text)) continue;
+    if (ranked.some(r=>r.id!==id && opposed(r.text,text))) continue;
+    result.push({id,date,text});
+    if (result.length===2) break;
+  }
+  return result;
+}
+
+// Flag only simple, explicit contradictions. Leave interpretation to the user.
+function opposed(a,b) {
+  const assignment = s => /^([\w.-]+)\s*=\s*([^\s=]+)$/.exec(s.trim());
+  const x=assignment(a), y=assignment(b);
+  if (x && y) return x[1]===y[1] && x[2]!==y[2];
+  const negative = /^(?:never|do not|don['’]?t|đừng|không)\s+/iu;
+  const rule = s=>s.trim().replace(/[.!]$/,'').toLowerCase();
+  const l=rule(a),r=rule(b);
+  return negative.test(l)!==negative.test(r) && l.replace(negative,'')===r.replace(negative,'');
+}
+
 function preview({id, text}, terms) {
   const matches = Array.from(text.matchAll(token));
   const hit = matches.find(m => terms.includes(fold(m[0]))) ||
@@ -138,7 +179,7 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
     const all = names(folder);
     const terms = [...new Set(words(q))];
     check(!q.trim() || terms.length, 'Use at least one letter or digit.');
-    check(mode === 'brief' || mode === 'scan', 'Invalid search mode.');
+    check(['brief','scan','hints'].includes(mode), 'Invalid search mode.');
     const rows = [];
     const partial = [];
     const issues = [];
@@ -162,12 +203,14 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
         rows.push(meta);
         continue;
       }
+      if (mode==='hints') {rows.push(note); continue;}
       const tokens = new Set(words(`${note.id} ${note.kind} ${body}`));
       const score = terms.length ? terms.filter(t => tokens.has(t)).length : Number(note.id === 'checkpoint');
       if (!q.trim() || score) rows.push({ ...note, score });
       else if (terms.some(t => [...tokens].some(w => prefix(t,w)))) partial.push({...note,score:0});
     }
     if (op === 'list') return { scope, total: all.length, skipped, notes: rows, issues };
+    if (mode==='hints') return {scope, skipped, notes:selectHints(rows,terms)};
     const fallback = !rows.length && partial.length > 0;
     if (fallback) rows.push(...partial);
     const key = q.trim().toLowerCase();
@@ -186,7 +229,7 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
     return result;
   }
 
-  check(['save', 'archive', 'restore'].includes(op) && !archived, 'Unknown operation or invalid archive flag.');
+  check(['save', 'confirm', 'archive', 'restore'].includes(op) && !archived, 'Unknown operation or invalid archive flag.');
   const live = file(home, id);
   const cold = file(bin, id);
   if (op === 'save') validate(id, kind, text);
@@ -208,8 +251,22 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
     }
     check(current ? current.rev === rev : op === 'save' && rev === undefined,
       'Missing note or revision mismatch. Read current note before changing it.');
+    if (op==='confirm') {
+      check(current.kind!=='checkpoint' && text===undefined && kind===undefined, 'Confirm only an unchanged durable note.');
+      if (current.date===today()) return {scope,id,op,rev,unchanged:true};
+      ({kind,text}=current);
+    }
+    if (op==='save' && kind!=='checkpoint' && !current) {
+      for (const name of names(home)) {
+        let other;
+        try { other=read(home,name.slice(0,-3)); } catch { continue; }
+        if (other.kind==='checkpoint') continue;
+        check(other.kind!==kind || other.text.trim()!==text.trim(), `Duplicate of ${other.id}. Review the existing note.`);
+        check(!opposed(other.text,text), `Possible conflict with ${other.id}. Review before changing the rule.`);
+      }
+    }
     if (!inspect(live)) check(names(home).length < limit, '40 active notes; review before adding.');
-    if (op === 'save') {
+    if (op === 'save' || op==='confirm') {
       check(!inspect(cold), 'ID archived. Restore it or choose a different ID.');
       const data = `# ${kind} | ${today()}\n\n${text.trim()}\n`;
       const tmp = path.join(home, randomUUID() + '.tmp');

@@ -2,7 +2,7 @@
 name: memo-review
 description: Inspect, audit, archive or restore local project memory by note ID.
 ---
-Read only by default. Context Mode is optional. If available, run `ctx_execute` (JavaScript):
+Read only by default. For explicit confirmation of an existing rule use memo-save. Context Mode is optional. If available, run `ctx_execute` (JavaScript):
 ```js
 const notes = require(require('node:os').homedir()+'/.config/opencode/skills/memo-recall/notes.cjs')
 console.log(JSON.stringify(notes({op:'list',root:'.',page:1})))

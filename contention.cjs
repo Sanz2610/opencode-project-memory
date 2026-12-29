@@ -8,7 +8,7 @@ if (process.send && process.argv[2]==='worker') {
   let rev, retries=0;
   for (let i=0;i<300;i++) {
     try {
-      const saved=notes({op:'save',id,kind:'lesson',text:'iteration '+i,rev});
+      const saved=notes({op:'save',id,kind:'lesson',text:id+' iteration '+i,rev});
       rev=saved.rev;
     } catch(e) {
       // Only a pre-write contention timeout is safe to retry automatically.
@@ -27,7 +27,7 @@ if (process.send && process.argv[2]==='worker') {
     }));
     const codes=await Promise.all(jobs);
     assert.deepEqual(codes,Array(8).fill(0));
-    for(let i=0;i<8;i++) assert.equal(notes({op:'get',id:'writer-'+i}).text,'iteration 299');
+    for(let i=0;i<8;i++) assert.equal(notes({op:'get',id:'writer-'+i}).text,'writer-'+i+' iteration 299');
     assert.equal(fs.readdirSync(notes({op:'where'}).home).length,8);
     console.log('PASS: 8 writers, 2400 updates and no remaining lock or temporary files.');
   }

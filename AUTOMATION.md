@@ -24,6 +24,14 @@ Drafts contain a timestamp, a derived project/session identifier, and up to four
 
 ## Search and storage limits
 
+**Automatic hints.** Keyword coverage and a matching note ID take priority. A freshness bonus breaks ties: it halves every 45 days for lessons and 90 days for decisions and preferences. A single weak keyword match stops qualifying after 90 or 180 days respectively. An ID match or two distinct matching terms can still surface older notes. When the query matches an exact ID, only that note is considered. Manual searches stay independent of these thresholds.
+
+**Confirmation.** Only an explicit confirmation should refresh a note. The agent reads the current revision and calls `confirm`, which updates the UTC date and preserves the content and type. A repeat confirmation on the same day is a no-op. A stale revision fails. Looking up a note never updates its date or writes a usage log.
+
+**Duplicate and conflict checks.** Creating a durable note checks readable active notes for exact duplicates of the same type (ignoring surrounding whitespace), opposite statements such as `Use pnpm` and `Never use pnpm`, and differing single-value assignments like `PORT=3000` and `PORT=3001`. The write stops for review. If two eligible automatic matches have such a conflict, both are withheld. Manual search still shows them. These are literal checks; paraphrases, replacements, restored notes and archived files need human review. Nothing is automatically merged or deleted.
+
+### Manual lookup
+
 - Each project holds up to 40 active notes, including one checkpoint. Each note is a single line of up to 420 UTF-16 code units.
 - Manual search checks IDs, note types, and content. An exact ID comes first, then results are ranked by matching terms and date. Search distinguishes `C`, `C++`, and `C#` and supports accent-insensitive Vietnamese text.
 - If no exact terms match, manual search can suggest prefixes of at least four Latin letters, such as `deploy` for `deployment`. Automatic recall skips prefix-only results. Synonyms can be missed.

@@ -46,6 +46,8 @@ Open the project folder and work as usual. For example:
 - **“Update the SQLite migration.”** The plugin looks for relevant notes and includes up to two in the outgoing request.
 - **“Continue where we left off.”** The agent can see a recent checkpoint and up to four recently edited file paths. An edit alone says nothing about whether tests passed.
 
+Older notes need a stronger match to appear automatically. Reading a note never boosts its priority. To refresh a rule, say “I confirm that the `build-ci` rule still applies” or use `/memo-review confirm build-ci`. Confirmation updates the date without rewriting the rule. All notes remain searchable.
+
 Automatic recall uses keywords. For precise control, use the commands directly:
 
 | Command | What it does |

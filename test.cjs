@@ -50,7 +50,7 @@ try {
   const checkpoint = {op:'save',kind:'checkpoint',id:'checkpoint'};
   const cp = call({...checkpoint,text:'A'});
   call({...checkpoint,text:'B',rev:cp.rev});
-  for(let i=0;i<38;i++) save('topic-'+i,'x'.repeat(420));
+  for(let i=0;i<38;i++) save('topic-'+i,'x'.repeat(418)+String(i).padStart(2,'0'));
   assert.throws(() => save('overflow','extra'));
   const rows = call({});
   assert.equal(rows.notes[0].text,'B');
@@ -115,7 +115,7 @@ try {
   add('dd','deploy');
   assert.equal(notes({q:'deploy'}).matched,1);
   for (const id of ['one','two','three','four','five','six','seven','eight','nine','keyword']) {
-    add(id,'x'.repeat(250)+' keyword cuối');
+    add(id,'x'.repeat(250)+' keyword cuối '+id);
   }
   const result = notes({q:'keyword'});
   assert.equal(result.notes[0].id,'keyword');
@@ -124,6 +124,45 @@ try {
   assert.equal(scan.notes.length,8);
   assert.equal(scan.preview,undefined);
   assert.equal(notes({q:'keyword',mode:'scan',page:scan.nextPage}).notes.length,2);
+  const ageDir=path.join(tmp,'retention');
+  fs.mkdirSync(ageDir);
+  const memory=args=>notes(args,ageDir);
+  const hints=q=>memory({op:'find',mode:'hints',q}).notes.map(n=>n.id);
+  const make=(id,kind,text,days)=>{
+    memory({op:'save',id,kind,text});
+    const old=new Date(Date.now()-days*86400000).toISOString().slice(0,10);
+    fs.writeFileSync(path.join(memory({op:'where'}).home,id+'.md'),`# ${kind} | ${old}\n\n${text}\n`);
+    return memory({op:'get',id});
+  };
+  const old=make('build-config','lesson','Deploy Redis locally.',100);
+  make('ci-config','decision','Enable Redis for tests.',100);
+  make('old-config','decision','Redis backups.',190);
+  assert.deepEqual(hints('redis'),['ci-config']);
+  assert.deepEqual(hints('redis backups'),['old-config','ci-config']);
+  assert.deepEqual(hints('build config'),['build-config']);
+  assert.equal(memory({op:'find',q:'redis'}).matched,3);
+  assert.equal(memory({op:'get',id:old.id}).rev,old.rev);
+  const confirm={op:'confirm',id:old.id,rev:old.rev};
+  assert.throws(()=>memory({...confirm,rev:'stale'}),/revision/);
+  assert.throws(()=>memory({...confirm,text:'changed'}),/unchanged/);
+  const confirmed=memory(confirm);
+  assert.notEqual(confirmed.rev,old.rev);
+  assert.equal(memory({...confirm,rev:confirmed.rev}).unchanged,true);
+  assert.equal(memory({op:'get',id:old.id}).text,old.text);
+  assert.deepEqual(hints('redis'),['build-config','ci-config']);
+  assert.throws(()=>memory({op:'save',id:'copy',kind:'lesson',text:'  '+old.text}),/Duplicate of build-config/);
+  make('deploy','decision','Use pnpm.',0);
+  assert.throws(()=>make('another','decision','Never use pnpm',0),/conflict with deploy/);
+  const conflictFile=path.join(memory({op:'where'}).home,'legacy.md');
+  fs.writeFileSync(conflictFile,`# decision | ${new Date().toISOString().slice(0,10)}\n\nNever use pnpm\n`);
+  assert.deepEqual(hints('use pnpm'),[]);
+  assert.equal(memory({op:'find',q:'pnpm'}).matched,2);
+  make('format','decision','Dùng Prettier',0);
+  assert.throws(()=>make('no-format','lesson','Không dùng Prettier.',0),/conflict with format/);
+  make('port','decision','PORT=3000',0);
+  assert.throws(()=>make('new-port','decision','PORT = 3001',0),/conflict with port/);
+  assert.deepEqual(hints('lesson'),[]);
+  console.log('PASS: automatic relevance, explicit confirmation, stale revisions, duplicates and literal conflicts.');
   assert.deepEqual(fs.readdirSync(path.join(cwd,'Một')),[]);
   console.log('PASS: isolated scope, validation, Vietnamese, search, revision conflicts, archive/restore, checkpoint, limits, malformed file.');
 } finally {

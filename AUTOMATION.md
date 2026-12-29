@@ -28,7 +28,9 @@ Drafts contain a timestamp, a derived project/session identifier, and up to four
 
 **Confirmation.** Only an explicit confirmation should refresh a note. The agent reads the current revision and calls `confirm`, which updates the UTC date and preserves the content and type. A repeat confirmation on the same day is a no-op. A stale revision fails. Looking up a note never updates its date or writes a usage log.
 
-**Duplicate and conflict checks.** Creating a durable note checks readable active notes for exact duplicates of the same type (ignoring surrounding whitespace), opposite statements such as `Use pnpm` and `Never use pnpm`, and differing single-value assignments like `PORT=3000` and `PORT=3001`. The write stops for review. If two eligible automatic matches have such a conflict, both are withheld. Manual search still shows them. These are literal checks; paraphrases, replacements, restored notes and archived files need human review. Nothing is automatically merged or deleted.
+**Duplicate and conflict checks.** Creating, editing or restoring a durable note checks other readable active notes for exact duplicates of the same type (ignoring surrounding whitespace), opposite statements such as `Use pnpm` and `Never use pnpm`, and differing single-value assignments like `PORT=3000` and `PORT=3001`. The write stops for review. Automatic hints are withheld if another active rule contradicts them, even if that rule is too old to appear by itself. Manual search still shows both. These literal checks can miss paraphrases or flag legitimate exceptions. Review the two IDs and archive a superseded rule only when appropriate. Nothing is automatically merged or deleted.
+
+**Local cache.** For automatic keyword lookup, each plugin instance can reuse up to 40 parsed notes in RAM. Each new lookup checks file identity, size, modification time and change time. Entries are re-read after 60 seconds of cache age, checked lazily on access. No background timer, new disk index or access log is required. Manual reads and writes bypass the cache. A request already in progress can still reuse its original hint until the next prompt.
 
 ### Manual lookup
 

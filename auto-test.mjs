@@ -114,6 +114,14 @@ try {
     await hooks['execute.after']({...event,...opts});
     assert.ok(!fs.existsSync(folder));
   }
+  const now=Date.now;
+  try {
+    const future=now()+11*60000;
+    Date.now=()=>future;
+    await hooks['execute.after'](event);
+    assert.ok(!fs.existsSync(folder));
+  } finally { Date.now=now; }
+  await turn(text);
   await Promise.all([hooks['execute.after'](event),hooks['execute.after'](event)]);
   const live=cache.store(root);
   assert.deepEqual(live.latest().files,['app.js']);

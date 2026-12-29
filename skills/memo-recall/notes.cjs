@@ -13,6 +13,7 @@ const fold = s => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replac
 const token = /[\p{L}\p{M}\p{N}]+(?:\+\+|#)?/gu;
 const words = s => (s.match(token) || []).map(fold).filter(Boolean);
 const prefix = (t, word) => t.length >= 4 && /^[a-z]+$/.test(t) && word.startsWith(t);
+const shortTech = new Set('api aws bun c# c++ cli css deno dns git html http java json jwt node npm php pnpm rest ruby rust sql ssh tsx vite vue wasm yaml yarn'.split(' '));
 // Rank only automatic hints; interactive searches still cover old notes.
 function selectHints(rows, terms) {
   const now = Date.now();
@@ -27,7 +28,7 @@ function selectHints(rows, terms) {
     const direct = ids.every(t=>terms.includes(t));
     const strong = direct || hits.length>=2;
     const half = kind==='lesson'?45:90;
-    if (!strong && (age>=half*2 || !hits.some(t=>ids.includes(t)||t.length>=5||t==='c++'||t==='c#'))) continue;
+    if (!strong && (age>=half*2 || !hits.some(t=>ids.includes(t)||t.length>=5||shortTech.has(t)))) continue;
     const rank = hits.length*4 + Number(direct)*2 + 2**(-age/half);
     ranked.push({id,date,text,rank});
   }
@@ -36,7 +37,7 @@ function selectHints(rows, terms) {
   const result=[];
   for (const {id,date,text} of exact?[exact]:ranked) {
     if (result.some(r=>r.text===text)) continue;
-    if (ranked.some(r=>r.id!==id && opposed(r.text,text))) continue;
+    if (rows.some(r=>r.kind!=='checkpoint' && r.id!==id && opposed(r.text,text))) continue;
     result.push({id,date,text});
     if (result.length===2) break;
   }
@@ -128,7 +129,7 @@ function tryAcquire(dir) {
 }
 
 function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
-  archived = false, mode = 'brief', quarantine = false } = {}, directory = process.cwd()) {
+  archived = false, mode = 'brief', quarantine = false } = {}, directory = process.cwd(), hintsCache) {
   const cwd = fs.realpathSync(directory);
   check(typeof root === 'string' && !path.isAbsolute(root) && !root.includes(':'),
     'Use a relative project directory.');
@@ -152,21 +153,28 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
       !/^(con|prn|aux|nul|com\d|lpt\d)$/.test(name), 'Invalid note id.');
     return path.join(dir, name + '.md');
   }
-  function load(dir, name) {
-    const p = file(dir, name);
-    const stat = inspect(p);
-    check(stat?.isFile() && stat.nlink === 1 && stat.size <= 2048, 'Missing or unsafe note.');
-    return fs.readFileSync(p);
-  }
   function read(dir, name, metadataOnly = false) {
-    const bytes = load(dir,name);
+    const p = file(dir, name);
+    const cache = op==='find' && mode==='hints' && !archived && hintsCache;
+    const stat = fs.lstatSync(p,{bigint:true});
+    check(stat.isFile() && stat.nlink === 1n && stat.size <= 2048n, 'Missing or unsafe note.');
+    const stamp = cache && `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+    if (cache) {
+      const entry = cache.get(p);
+      if (entry && entry.stamp===stamp && performance.now()<entry.expires) return entry.note;
+      cache.delete(p);
+    }
+    const bytes = fs.readFileSync(p);
     const raw = bytes.toString('utf8');
     const rev = hash(bytes);
     if (metadataOnly) return {id:name, rev};
     const m = /^# (\w+) \| (\d{4}-\d\d-\d\d)\n\n([^\n]+)\n?$/.exec(raw.replace(/\r\n/g, '\n'));
-    check(m && Number.isFinite(Date.parse(m[2])), 'Malformed note.');
+    check(m && Number.isFinite(Date.parse(m[2])) &&
+      new Date(m[2]).toISOString().slice(0,10)===m[2], 'Malformed note.');
     validate(name, m[1], m[3]);
-    return { id: name, rev, kind: m[1], date: m[2], text: m[3] };
+    const note = { id: name, rev, kind: m[1], date: m[2], text: m[3] };
+    if (cache && cache.size<limit) cache.set(p,{stamp,note,expires:performance.now()+60000});
+    return note;
   }
   function names(dir) {
     return inspect(dir) ? fs.readdirSync(dir).filter(n => n.endsWith('.md')).sort() : [];
@@ -177,6 +185,10 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
     check(Number.isSafeInteger(page) && page > 0, 'Invalid page.');
     check(typeof q === 'string' && q.length <= 160, 'Keep search terms short.');
     const all = names(folder);
+    if (hintsCache && mode==='hints') {
+      const livePaths = new Set(all.map(n=>path.join(folder,n)));
+      for (const p of hintsCache.keys()) if (!livePaths.has(p)) hintsCache.delete(p);
+    }
     const terms = [...new Set(words(q))];
     check(!q.trim() || terms.length, 'Use at least one letter or digit.');
     check(['brief','scan','hints'].includes(mode), 'Invalid search mode.');
@@ -256,8 +268,10 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
       if (current.date===today()) return {scope,id,op,rev,unchanged:true};
       ({kind,text}=current);
     }
-    if (op==='save' && kind!=='checkpoint' && !current) {
+    if (op==='restore') ({kind,text}=current);
+    if ((op==='save'||op==='restore') && kind!=='checkpoint') {
       for (const name of names(home)) {
+        if (name===id+'.md') continue;
         let other;
         try { other=read(home,name.slice(0,-3)); } catch { continue; }
         if (other.kind==='checkpoint') continue;
@@ -286,7 +300,7 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
 }
 module.exports = run;
 // Used only by the local server plugin. Never change the server's process.cwd().
-module.exports.inProject = (directory, request) => {
+module.exports.inProject = (directory, request, hintsCache) => {
   check(path.isAbsolute(directory) && ['where','get','find'].includes(request.op), 'Read-only project lookup.');
-  return run({...request, root:'.', archived:false}, directory);
+  return run({...request, root:'.', archived:false}, directory,hintsCache);
 };

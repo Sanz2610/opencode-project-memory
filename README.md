@@ -46,7 +46,7 @@ Open the project folder and work as usual. For example:
 - **“Update the SQLite migration.”** The plugin looks for relevant notes and includes up to two in the outgoing request.
 - **“Continue where we left off.”** The agent can see a recent checkpoint and up to four recently edited file paths. An edit alone says nothing about whether tests passed.
 
-Older notes need a stronger match to appear automatically. Reading a note never boosts its priority. To refresh a rule, say “I confirm that the `build-ci` rule still applies” or use `/memo-review confirm build-ci`. Confirmation updates the date without rewriting the rule. All notes remain searchable.
+Older notes need a stronger match to appear automatically. Short technical terms such as `pnpm`, `CSS`, and `Vite` can match note text even when the ID is different. Reading a note never boosts its priority. To refresh a rule, say “I confirm that the `build-ci` rule still applies” or use `/memo-review confirm build-ci`. Confirmation updates the date without rewriting the rule. All active notes remain searchable.
 
 Automatic recall uses keywords. For precise control, use the commands directly:
 
@@ -86,4 +86,4 @@ The tests use temporary data. Windows CI runs on Node.js 22 and 24.
 | `node race.cjs` | Concurrent writes and abandoned lock recovery |
 | `node contention.cjs` | Stress test with eight processes updating separate notes 300 times each |
 | `node release-test.cjs` | Clean install, conflicts, updates, backups, uninstall, simulated hooks, and standalone PowerShell use |
-| `node benchmark.cjs` | Retrieval calls and JSON size for 40 synthetic notes; this does not measure billed tokens |
+| `node benchmark.cjs` | Retrieval calls, JSON size, and median cold vs. warm lookup time for 40 synthetic notes; this does not measure billed tokens |

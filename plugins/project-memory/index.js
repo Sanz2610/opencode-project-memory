@@ -32,8 +32,8 @@ function settings(home) {
   return 'auto';
 }
 
-function lookup(root, drafts, query, session) {
-  const request = args => notes.inProject(root,args);
+function lookup(root, drafts, query, session, hintsCache) {
+  const request = args => notes.inProject(root,args,hintsCache);
   const history = [];
   if (resume.test(query)) {
     try {
@@ -65,6 +65,7 @@ export async function setup(ctx) {
   const {home} = notes.inProject(root,{op:'where'});
   const drafts = cache.store(root);
   const pending = new Map();
+  const hintsCache = new Map();
   const verified = new Map();
   const seen = new Map();
   let stopped = false;
@@ -98,6 +99,7 @@ export async function setup(ctx) {
       verified.delete(e.sessionID);
       const raw = e.prompt?.text?.trim();
       const mode = settings(home);
+      if (mode==='off') hintsCache.clear();
       if (stopped || !raw || mode==='off' || optOut(raw)) return;
       // Keep no copy of the prompt, including those from children or cancelled turns.
       for (const [id,s] of pending) if (s.expires<Date.now()) pending.delete(id);
@@ -126,7 +128,7 @@ export async function setup(ctx) {
       if (!state.resolved) {
         const query = fold(part.text.trim().slice(0,500));
         state.save = remember.test(query);
-        state.hint = state.save ? undefined : lookup(root,drafts,query,e.sessionID);
+        state.hint = state.save ? undefined : lookup(root,drafts,query,e.sessionID,hintsCache);
         state.resolved = true;
       }
       if (state.save && mode==='auto' && !e.system.some(p=>p.text===reminder)) {
@@ -143,13 +145,13 @@ export async function setup(ctx) {
       if (e.status!=='completed' || !Array.isArray(e.result?.metadata?.files)) return;
       const state = pending.get(e.sessionID);
       const call = `${e.sessionID}:${e.id}`;
-      if (!state?.resolved || !e.id || seen.has(call) || settings(home)!=='auto') return;
+      if (!state?.resolved || state.expires<Date.now() || !e.id || seen.has(call) || settings(home)!=='auto') return;
       if (!await allowed(e.sessionID) || pending.get(e.sessionID)!==state || seen.has(call)) return;
       const files = cache.edited(root,e);
       if (files.length && drafts.write(e.sessionID,files)) put(seen,call,true);
     } catch { /* leaving no checkpoint is safer than claiming success */ }
   });
-  return ()=>{ stopped=true; pending.clear(); verified.clear(); seen.clear(); };
+  return ()=>{ stopped=true; pending.clear(); verified.clear(); seen.clear(); hintsCache.clear(); };
 }
 
 export default {id:'local-project-memory',setup};

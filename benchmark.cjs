@@ -23,6 +23,21 @@ try {
   console.log({firstChars:JSON.stringify(first).length,
     keywordInPreviews:first.preview.filter(x=>x.snippet.includes('build')).length,
     fullScan:{calls,chars,unique:seen.size}});
+  const assert=require('node:assert/strict');
+  const query={op:'find',mode:'hints',q:'build'};
+  const cache=new Map();
+  const expected=notes.inProject(process.cwd(),query,cache);
+  function measure(store) {
+    const times=[];
+    for(let i=0;i<30;i++) {
+      const start=performance.now();
+      const result=notes.inProject(process.cwd(),query,store);
+      times.push(performance.now()-start);
+      assert.deepEqual(result,expected);
+    }
+    return Number(times.sort((a,b)=>a-b)[15].toFixed(2));
+  }
+  console.log({medianLookupMs:{uncached:measure(undefined),warm:measure(cache)},cachedNotes:cache.size});
 } finally {
   fs.rmSync(tmp,{recursive:true,force:true});
 }

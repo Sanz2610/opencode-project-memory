@@ -1,6 +1,7 @@
 # OpenCode Project Memory
 
 [![Windows checks](https://github.com/Sanz2610/opencode-project-memory/actions/workflows/test.yml/badge.svg)](https://github.com/Sanz2610/opencode-project-memory/actions/workflows/test.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 Give OpenCode a small, searchable memory for each project. Save decisions as local Markdown, bring relevant notes into a conversation, and pick up where you left off with a short list of recently edited files.
 
@@ -91,3 +92,7 @@ The tests use temporary data. Windows CI runs on Node.js 22 and 24.
 | `node contention.cjs` | Stress test with eight processes updating separate notes 300 times each |
 | `node release-test.cjs` | Clean install, conflicts, updates, backups, uninstall, simulated hooks, and standalone PowerShell use |
 | `node benchmark.cjs` | Retrieval calls, JSON size, and median cold vs. warm lookup time for 40 synthetic notes; this does not measure billed tokens |
+
+## License
+
+[MIT](LICENSE) © 2026 Sanz2610.

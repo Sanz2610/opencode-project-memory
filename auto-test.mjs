@@ -174,12 +174,21 @@ try {
   await turn('Đừng lưu tiến độ lần này');
   await hooks['execute.after']({...event,id:'do-not-save',tool:'edit',result:resultFor('second.js')});
   assert.equal(fs.readFileSync(file,'utf8'),raw);
+  // The host still sees the prompt. Only the plugin's additions should disappear.
+  const privateResume = '<private>continue where we left off</private>';
+  assert.deepEqual(await turn(privateResume),request('main',privateResume));
   fs.writeFileSync(path.join(home,'memo.readonly'),'');
+  const readonlyHint = (await turn(resume)).messages[0].content[0].text;
+  assert.match(readonlyHint,/app\.js/);
+  assert.match(readonlyHint,/schema/);
   assert.equal((await turn('Từ nay dùng SQLite')).system.length,0);
   await hooks['execute.after']({...event,id:'readonly',tool:'write',input:{path:'app.js'}});
   assert.equal(fs.readFileSync(file,'utf8'),raw);
   fs.writeFileSync(path.join(home,'memo.off'),'');
   assert.deepEqual(await turn(text),request('main',text));
+  assert.deepEqual(await turn(resume),request('main',resume));
+  assert.deepEqual(await turn(resume,'other-session'),request('other-session',resume));
+  assert.equal(notes.inProject(root,{op:'get',id:'checkpoint'}).text,'Dừng ở schema.');
   assert.deepEqual(fs.readFileSync(path.join(home,'checkpoint.md')),initial);
   const stale=JSON.parse(raw);
   const after=hours=>cache.store(root,()=>stale.at+hours*3600000);

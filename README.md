@@ -9,6 +9,8 @@ Give OpenCode a small, searchable memory for each project. Save decisions as loc
 
 Works with or without [Context Mode](https://github.com/mksglu/context-mode). No `npm install`, database setup, or background model required. Notes included in a request count toward token usage and may reach your model provider.
 
+**Before installing:** [What your provider can see](PRIVACY.md) · [Security and reporting](SECURITY.md). Automatic recall is enabled by default. Manual commands and other tools have separate access paths.
+
 ## Install with an agent
 
 Paste this into OpenCode:

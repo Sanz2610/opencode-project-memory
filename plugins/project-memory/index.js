@@ -10,8 +10,14 @@ const ignored = new Set(('this that with from have using need help about want sh
   'giup duoc khong minh chung trong dung hien chua phan them truoc dang chi tiet nhung kiem tra chinh '+
   'tiep theo trien khai viec chay thu cac cong nhat hom qua sua cach tung default ong tui nha nay cho voi xem may cai mot nhu cua gium').split(' '));
 const skip = /(?:^|\s)(?:\/(?:memo-review|checkpoint|remember|recall)\b|use skill memo-)|(?:đừng|không)\s+(?:dùng|lưu|nhớ|đọc)\s+(?:bộ nhớ|ghi chú)|do not (?:use|save) memory/i;
-const optOut = text => skip.test(text) ||
-  /\b(?:(?:dung|khong|ko|k|cho)(?: can| duoc| muon)? (?:luu|ghi nho|nho lai|(?:dung|su dung|doc|nap) (?:bo nho|ghi chu|memory))|(?:don['’]?t|do not|never|please not) (?:save|store|remember|memorize|(?:use|read|load) (?:the |my |project )?memory)|forget (?:this|that|it)|no memory)\b/.test(fold(text).replace(/\s+/g,' '));
+function optOut(text) {
+  const normalized = text.normalize('NFC').toLowerCase().replace(/\s+/g,' ');
+  if (skip.test(normalized)) return true;
+  // Preserve the distinction between dùng (use) and đừng (don't) before accent folding.
+  const plain = fold(normalized.replace(/dùng/gu,'use').replace(/đừng/gu,'negate'));
+  return /\b(?:negate|khong|ko|k|dung(?! luu tru\b))(?: (?:co|can|phai|nen|duoc|muon|cho)){0,4} (?:luu|ghi nho|nho lai|(?:use|dung|su dung|su use|doc|nap) (?:bo nho|ghi chu|memory))\b/.test(plain) ||
+    /\b(?:(?:don['’]?t|do not|never|please not) (?:save|store|remember|memorize|(?:use|read|load) (?:(?:this|that|the|my|project) ){0,3}memory)|forget (?:this|that|it)|no memory)\b/.test(plain);
+}
 const reminder = 'For an explicit ongoing project rule or request to remember a fact, use memo-save. Never save guesses, secrets, one-off tasks or historical context. Confirm conflicts.';
 const resume = /\b(?:lam tiep|tiep tuc|hom qua|dang do|toi dau|lan truoc|buoi truoc|resume|continue|left off|pick up where)\b/;
 const remember = /\b(?:ghi nho|nho (?:giup|dum|gium|luu|rang)|tu nay|ve sau|tu gio|sau nay|always use|from now on|remember (?:that|to|this))\b/;

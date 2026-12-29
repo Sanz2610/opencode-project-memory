@@ -71,17 +71,27 @@ try {
   for (const id of ['child','foreign']) assert.deepEqual(await turn(text,id),request(id,text));
   for (const s of ['chào ông','/recall sqlite','đừng dùng bộ nhớ SQLite','đừng lưu SQLite','không ghi nhớ SQLite',
     'không cần dùng bộ nhớ SQLite', "don't use memory SQLite", 'dont remember this SQLite',
-    'don’t save anything SQLite', 'forget this session SQLite']) {
+    'don’t save anything SQLite', 'forget this session SQLite','đừng có lưu SQLite lần này',
+    'không cần phải lưu SQLite lần này',"please don't use this memory SQLite",'đừng nên lưu SQLite']) {
     assert.deepEqual(await turn(s),request('main',s));
     await hooks['execute.after']({id:'blocked',tool:'patch',sessionID:'main',status:'completed',
       result:resultFor('app.js')});
     assert.ok(!fs.existsSync(folder));
+  }
+  for (const s of ['Từ nay dùng lưu trữ SQLite nha','Từ nay cho lưu SQLite nha','Tu nay dung luu tru SQLite']) {
+    assert.match((await turn(s)).system[0].text,/memo-save/);
   }
   const ask=await turn('Từ nay dùng SQLite nha');
   assert.match(ask.system[0].text,/memo-save/);
   assert.equal(ask.messages[0].content.length,1);
   assert.ok(!fs.existsSync(folder));
   for (const f of ['app.js','.env','credentials.json','secret.js']) fs.writeFileSync(path.join(root,f),'dummy-body');
+  for (const body of ['đừng có lưu SQLite lần này','không cần phải lưu SQLite lần này',"please don't use this memory SQLite"]) {
+    await turn(body);
+    await hooks['execute.after']({id:body,sessionID:'main',status:'completed',tool:'edit',result:resultFor('app.js')});
+    assert.ok(!fs.existsSync(folder));
+  }
+  await turn(text);
   const input={patchText:'*** Begin Patch\n*** Update File: app.js\n+dummy-body\n*** Update File: .env\n*** Update File: credentials.json\n*** Update File: secret.js\n*** End Patch'};
   const event={tool:'renamed-patch',input,sessionID:'main',messageID:'assistant-msg',id:'call',status:'completed',
     result:resultFor('app.js','.env','credentials.json','secret.js')};

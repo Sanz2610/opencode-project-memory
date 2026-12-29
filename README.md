@@ -82,5 +82,6 @@ The tests use temporary data. Windows CI runs on Node.js 22 and 24.
 | --- | --- |
 | `node test.cjs` | Project isolation, search, revisions, archiving, and malformed notes |
 | `node race.cjs` | Concurrent writes and abandoned lock recovery |
+| `node contention.cjs` | Stress test with eight processes updating separate notes 300 times each |
 | `node release-test.cjs` | Clean install, conflicts, updates, backups, uninstall, simulated hooks, and standalone PowerShell use |
 | `node benchmark.cjs` | Retrieval calls and JSON size for 40 synthetic notes; this does not measure billed tokens |

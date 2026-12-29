@@ -9,6 +9,7 @@
 !auto-test.mjs
 !release-test.cjs
 !race.cjs
+!contention.cjs
 !benchmark.cjs
 !standalone-test.ps1
 !commands/*.md

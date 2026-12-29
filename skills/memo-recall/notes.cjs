@@ -45,10 +45,24 @@ function inspect(p) {
   return stat;
 }
 
-// A unique marker prevents competing recoveries from unlinking a new writer's lock.
+const busy = 'Write lock busy or owner unknown. Check .writing before manual recovery.';
+const transient = new Set(['EEXIST','ENOENT','EPERM','EACCES','EBUSY']);
+// Only retry lock operations, never the actual write. Readers never wait.
 function acquire(dir) {
+  const wait = new Int32Array(new SharedArrayBuffer(4));
+  const deadline = performance.now()+2500;
+  for (let attempt=0; ; attempt++) {
+    try { return tryAcquire(dir); }
+    catch (e) {
+      if (!transient.has(e.code) && e.message !== busy) throw e;
+      if (performance.now()>=deadline) throw Object.assign(new Error(busy),{code:'MEMO_BUSY'});
+      Atomics.wait(wait,0,0,Math.min(16,2**attempt)+Math.random()*5);
+    }
+  }
+}
+// A unique marker prevents competing recoveries from unlinking a new writer's lock.
+function tryAcquire(dir) {
   const marker = path.join(dir, process.pid + '-' + randomUUID());
-  const busy = 'Write lock busy or owner unknown. Check .writing before manual recovery.';
   try { fs.mkdirSync(dir); }
   catch (err) {
     if (err.code !== 'EEXIST') throw err;

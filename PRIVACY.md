@@ -19,7 +19,7 @@ The [local authorization command](README.md#authorize-a-project-user-action) and
 
 Local review lets the Desktop helper count, browse and change notes. It leaves the standard CLI and skills locked. Manual access includes review. The helper cannot authenticate that a human clicked a button: a process with shell access can also launch it. Close the panel after use. Revocation does not redact past outputs or stop operations already in flight.
 
-Explicit learning and suggestions require independent provider grants. Saved rules become available to other trusted providers in this project. The local suggestion queue stores controlled tool and scope codes and timestamps. Items expire from view after seven days; disk cleanup occurs on the next queue write. Revocation preserves these files. See [Learning experiments](LEARNING.md).
+Explicit learning and suggestions require independent provider grants. Learned rules are stored as pending Markdown and require local approval before automatic recall. Approved rules become available to other trusted providers in this project. Conflict markers and pending rules survive revocation. Older releases do not understand these restrictions; use isolated test stores. The local suggestion queue stores controlled tool and scope codes and timestamps. Items expire from view after seven days; disk cleanup occurs on the next queue write. See [Learning experiments](LEARNING.md).
 
 The automatic privacy filter skips detected sensitive prompts and may also reject benign examples. It cannot detect every secret. It does not remove the original prompt from chat, hide it from providers or govern other tools. Explicit `<private>` remains available.
 

@@ -38,6 +38,17 @@ function selectHints(rows, terms) {
   }
   for (const {id,kind,date,text,confirmed} of rows) {
     if (kind==='checkpoint' || (conflicts.size && ruleParts(text).some(([key])=>conflicts.has(key)))) continue;
+    if(id.startsWith('learned-') && !confirmed) continue;
+    if(id.startsWith('learned-') || /^choice-[a-z]+-(ci|frontend|backend|linux|windows|project)$/.test(id)) {
+      const scopes=['ci','frontend','backend','windows','linux'];
+      const scope=id.split('-').at(-1);
+      if(scopes.includes(scope) && (!terms.includes(scope) || scopes.some(t=>t!==scope && terms.includes(t)))) continue;
+      const tokens=words(text);
+      const group=Object.keys(choices).find(k=>choices[k].some(t=>tokens.includes(t)));
+      if(!group || (!choices[group].some(t=>terms.includes(t) && tokens.includes(t)) &&
+          !group.split('-').every(t=>terms.includes(t)))) continue;
+      if(choices[group].some(t=>terms.includes(t) && !tokens.includes(t))) continue;
+    }
     const age = Math.floor((now-Date.parse(date))/86400000);
     if (age < 0) continue;
     const ids = id.split('-');
@@ -177,7 +188,15 @@ function explicitRule(raw) {
   const [,tool,scope]=match;
   const group=Object.keys(choices).find(k=>choices[k].includes(tool));
   if(!group) return;
-  return {id:`learned-${group}-${scope||'project'}`,kind:'decision',text:s,group};
+  return {id:`learned-${group}-${scope||'project'}`,kind:'decision',text:s,group,tool};
+}
+// A cancellation can suspend a learned choice, never create or replace one.
+function withdrawal(raw) {
+  if(typeof raw!=='string' || raw.length>128 || /[\p{Cc}\p{Cf}]/u.test(raw)) return;
+  const m=/^(?:(?:từ nay |từ giờ )?(?:không dùng|đừng dùng|bỏ)|stop using|do not use|don't use|never use) ([a-z]+)(?: (?:cho|trong|for|in|on) (ci|frontend|backend|windows|linux))?(?: nữa| anymore)?[.!]?$/u.exec(raw.normalize('NFC').trim().toLowerCase());
+  if(!m) return;
+  const rule=explicitRule(`always use ${m[1]}${m[2]?' for '+m[2]:''}`);
+  if(rule) return {...rule,retract:true,scope:m[2]};
 }
 const learning=Symbol('explicit learning'),review=Symbol('local review');
 // Only direct project statements. Never infer a choice from a file, assistant,
@@ -232,7 +251,7 @@ function suggestions(home,provider,action,items=[],writable) {
     try {fs.renameSync(tmp,file);} finally {fs.rmSync(tmp,{force:true});}
   });
 }
-function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
+function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1, suggestionCode,
   archived = false, mode = 'brief', quarantine = false } = {}, directory = process.cwd(), hintsCache, automatic) {
   const cwd = fs.realpathSync(directory);
   check(typeof root === 'string' && !path.isAbsolute(root) && !root.includes(':'),
@@ -263,7 +282,16 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
       !/^(con|prn|aux|nul|com\d|lpt\d)$/.test(name), 'Invalid note id.');
     return path.join(dir, name + '.md');
   }
+  const hold=name=>path.join(home,`.review-${name}`);
   function read(dir, name, metadataOnly = false) {
+    const note=readFile(dir,name,metadataOnly);
+    // Holds are independent of Markdown timestamps and must survive a warm cache.
+    if(name.startsWith('learned-') && inspect(hold(name))) {
+      return {...note,confirmed:false,needsReview:true,rev:hash(note.rev+':held')};
+    }
+    return note;
+  }
+  function readFile(dir, name, metadataOnly = false) {
     const p = file(dir, name);
     const cache = op==='find' && mode==='hints' && !archived && hintsCache;
     const stat = fs.lstatSync(p,{bigint:true});
@@ -290,7 +318,25 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
   function names(dir) {
     return inspect(dir) ? fs.readdirSync(dir).filter(n => n.endsWith('.md')).sort() : [];
   }
-  if (op === 'get') return { scope, ...read(folder, id) };
+  function related(group) {
+    for(const name of names(home)) {
+      let other;
+      try { other=read(home,name.slice(0,-3)); } catch { return 'unreadable note'; }
+      if(other.kind==='checkpoint') continue;
+      const tokens=words(other.id+' '+other.text);
+      if(choices[group].some(tool=>tokens.includes(tool))) return other.id;
+    }
+  }
+  if(reviewing && op==='related') {
+    check(suggestion(suggestionCode),'Invalid suggestion.');
+    return related(module.exports.choiceGroup(suggestionCode));
+  }
+  const pendingRule=note=>note.id.startsWith('learned-') && !note.confirmed;
+  if (op === 'get') {
+    const note=read(folder,id);
+    check(reviewing || !pendingRule(note),'Pending rule. Review locally first.');
+    return {scope,...note};
+  }
   if (op === 'list' || op === 'find') {
     check(!archived || op === 'list', 'Archives require list or get.');
     check(Number.isSafeInteger(page) && page > 0, 'Invalid page.');
@@ -327,6 +373,7 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
         rows.push(meta);
         continue;
       }
+      if (pendingRule(note)) continue;
       if (mode==='hints') {rows.push(note); continue;}
       const tokens = new Set(words(`${note.id} ${note.kind} ${body}`));
       const score = terms.length ? terms.filter(t => tokens.has(t)).length : Number(note.id === 'checkpoint');
@@ -364,6 +411,20 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
   try {
     const currentAccess=require('./access.cjs')(home,automatic?.provider);
     check(capturing ? currentAccess.learn && automatic.writable() : reviewing ? currentAccess.review : currentAccess.manual,'Project memory locked.');
+    if(capturing && automatic.retract) {
+      const scopes=automatic.scope?[automatic.scope,'project']:['ci','frontend','backend','windows','linux','project'];
+      for(const scope of scopes) {
+        const target=`learned-${automatic.group}-${scope}`;
+        if(!inspect(file(home,target)) || inspect(hold(target))) continue;
+        if(words(read(home,target).text).includes(automatic.tool)) {
+          fs.writeFileSync(hold(target),'withdrawn choice\n',{flag:'wx',mode:0o600});
+        }
+      }
+      return {skipped:true};
+    }
+    if(reviewing && op==='save' && suggestionCode) {
+      check(suggestion(suggestionCode) && !related(module.exports.choiceGroup(suggestionCode)), 'Possible conflict. Review existing notes first.');
+    }
     const src = op === 'restore' ? cold : live;
     check(!quarantine || (op === 'archive' && quarantine === true), 'Quarantine is archive-only.');
     let current;
@@ -375,7 +436,13 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
       }
       check(!quarantine || !current.kind, 'Use normal archive for a readable note.');
     }
-    if(capturing && (current || inspect(cold))) return {skipped:true};
+    if(capturing && (current || inspect(cold))) {
+      if(current && !current.needsReview && explicitRule(current.text)?.tool!==automatic.tool) {
+        fs.writeFileSync(hold(id),'conflicting choice\n',{flag:'wx',mode:0o600});
+      }
+      return {skipped:true};
+    }
+    check(capturing || reviewing || !id.startsWith('learned-'),'Review learned rules locally.');
     check(current ? current.rev === rev : op === 'save' && rev === undefined,
       'Missing note or revision mismatch. Read current note before changing it.');
     if (op==='confirm') {
@@ -411,6 +478,7 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
       fs.writeFileSync(tmp, data, { flag: 'wx', mode: 0o600 });
       try { fs.renameSync(tmp, live); }
       finally { fs.rmSync(tmp, { force: true }); }
+      if(current?.needsReview) fs.unlinkSync(hold(id));
       return { scope, id, op, rev: hash(data) };
     }
     const dest = op === 'restore' ? live : cold;
@@ -428,11 +496,11 @@ module.exports.observation=observation;
 module.exports.choiceGroup=code=>Object.keys(choices).find(group=>choices[group].includes(code.split(':')[0]));
 module.exports.suggestions=suggestions;
 module.exports.review=(project,args)=>run({...args,root:'.'},project,undefined,{intent:review});
-module.exports.canLearn=raw=>!!explicitRule(raw);
+module.exports.canLearn=raw=>!!(explicitRule(raw)||withdrawal(raw));
 module.exports.learn=(directory,provider,raw,writable)=>{
-  const rule=explicitRule(raw);
+  const rule=explicitRule(raw)||withdrawal(raw);
   if(!rule) return;
-  const result=run({...rule,op:'save'},directory,undefined,{provider,intent:learning,group:rule.group,writable});
+  const result=run({...rule,op:'save'},directory,undefined,{provider,intent:learning,group:rule.group,tool:rule.tool,retract:rule.retract,scope:rule.scope,writable});
   return result.skipped ? 'skipped' : 'saved';
 };
 module.exports.capacity = capacity;

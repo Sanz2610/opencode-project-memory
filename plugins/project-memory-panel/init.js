@@ -155,8 +155,9 @@ module.exports = plugin.defineWindow((ctx) => {
           pages.push(row([button("Dashboard", () => run("status"))]), title("Suggestions · " + route.provider),
             sub("Repeated project statements. Check the scope before saving. Unsaved items stay out of recall."))
           if (!data.suggestions.length) pages.push(sub("No pending suggestions."))
-          for (const item of data.suggestions) pages.push(card([ui.text(item.text, { wrap: true }), row([
-            button("Review", () => {
+          for (const item of data.suggestions) pages.push(card([ui.text(item.text, { wrap: true }),
+            sub(item.related ? "Possible conflict: " + item.related + ". Review existing notes first." : "Check before saving."), row([
+            item.related ? button("Browse notes", () => run("list")) : button("Review", () => {
               name.SetText("choice-" + item.code.replace(":", "-"))
               body.SetText(item.text)
               s.edit = { kind: "decision", code: item.code }
@@ -166,6 +167,7 @@ module.exports = plugin.defineWindow((ctx) => {
           ])]))
         } else if (data.note) {
           const n = data.note
+          const pendingRule = n.id.startsWith("learned-") && !n.confirmed
           const target = { id: n.id, rev: n.rev, archived: data.archived, page: data.page }
           const actions = [button("Back", () => run("list", target))]
           if (data.archived) actions.push(button("Restore", () => ask("Restore " + n.id + "?", "restore", target)))
@@ -176,9 +178,10 @@ module.exports = plugin.defineWindow((ctx) => {
               s.edit = { ...n }
               changed.Fire()
             }))
-            if (n.kind !== "checkpoint") actions.push(button("Reconfirm", () => ask("Confirm this rule still applies?", "confirm", target)))
+            if (n.kind !== "checkpoint") actions.push(button(pendingRule ? "Approve" : "Reconfirm", () => ask("Confirm this rule still applies and may be recalled by trusted providers?", "confirm", target)))
             actions.push(button("Archive", () => ask("Archive " + n.id + "?", "archive", target)))
           }
+          if (pendingRule) pages.push(sub(n.needsReview ? "Conflicting instruction detected. The old rule below is paused. Edit or archive it if superseded." : "Pending approval · excluded from recall."))
           pages.push(card([title(n.id), sub(n.kind + " · " + n.date), ui.text(n.text, { wrap: true }), row(actions)]))
         } else if (data.list) {
           const list = data.list
@@ -192,7 +195,7 @@ module.exports = plugin.defineWindow((ctx) => {
           if (list.skipped) pages.push(sub("Unreadable notes on this page: " + list.skipped))
           for (const n of list.notes) pages.push(ui.col({ gap: 3 }, [
             row([button(n.id, () => run("get", { id: n.id, archived, page }), "outline")]),
-            sub(n.kind + " · " + n.date + (n.confirmed ? " · confirmed" : "")),
+            sub(n.kind + " · " + n.date + (n.confirmed ? " · confirmed" : n.needsReview ? " · conflict" : n.id.startsWith("learned-") ? " · pending" : "")),
           ]))
           const steps = []
           if (page > 1) steps.push(button("Previous", () => run("list", { archived, page: page - 1 })))
@@ -232,10 +235,10 @@ module.exports = plugin.defineWindow((ctx) => {
               const learning = policy.learn && policy.learn.includes(provider)
               const suggest = policy.suggest && policy.suggest.includes(provider)
               pages.push(card([title("Learn explicit rules · " + (learning ? "On" : "Off")),
-                sub("Pilot: say “From now on use pnpm for CI” or “Từ nay dùng pnpm cho CI”."),
+                sub("Draft explicit tool choices. Approve under Browse notes before recall."),
                 row([button(learning ? "Stop learning" : "Enable learning", () =>
                   ask(learning ? "Stop learning on " + provider + "? Saved rules remain." :
-                    "Save supported tool choices from prompts on " + provider + "? All trusted providers for this folder may recall them. Existing rules stay unchanged.", "learn", { provider }))]),
+                    "Draft supported choices from prompts on " + provider + "? Approved notes may reach all trusted providers. Conflicting instructions pause recall.", "learn", { provider }))]),
               ]))
               pages.push(card([title("Suggestions · " + (suggest ? "On" : "Off")),
                 sub("At compaction, flag repeated tool choices for local review. No extra model call."),

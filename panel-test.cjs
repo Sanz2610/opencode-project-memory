@@ -173,10 +173,16 @@ async function test() {
   execFileSync(process.execPath,['-e',`
     const notes=require(process.argv[1]);
     const {home}=notes.inProject(process.cwd(),{op:'where'});
+    require('node:fs').writeFileSync(require('node:path').join(home,'legacy-tests.md'),
+      '# decision | 2020-01-01\\n\\nUse Jest for CI.\\n');
     notes.suggestions(home,'beta','stage',['vitest:ci','pnpm:ci'],()=>true);
   `,path.join(dest,'skills/memo-recall/notes.cjs')],{cwd:root,env});
   await click('Suggestions');
   assert.ok(shows('vitest'));
+  assert.ok(shows('Possible conflict: legacy-tests'));
+  const conflict=invoke({action:'save',project:status.project,provider:'beta',code:'vitest:ci',
+    kind:'decision',id:'choice-vitest-ci',text:'This project uses vitest for ci.'});
+  assert.match(conflict.error,/conflict/);
   await click('Dismiss');
   assert.ok(!shows('vitest'));
   await click('Review');
@@ -186,6 +192,26 @@ async function test() {
   await click('Dashboard');
   await click('Suggestions');
   assert.ok(shows('No pending'));
+  await click('Dashboard');
+  await click('Settings');
+  await confirm('Enable learning');
+  const capture=tool=>execFileSync(process.execPath,['-e',`
+    const notes=require(process.argv[1]);
+    notes.learn(process.cwd(),'beta','Always use '+process.argv[2]+' for backend',()=>true);
+  `,path.join(dest,'skills/memo-recall/notes.cjs'),tool],{cwd:root,env});
+  capture('mysql');
+  await click('Browse notes');
+  assert.ok(shows('pending'));
+  await click('learned-database-backend');
+  assert.ok(shows('Pending approval'));
+  await confirm('Approve');
+  capture('sqlite');
+  await click('Dashboard');
+  await click('Browse notes');
+  assert.ok(shows('conflict'));
+  await click('learned-database-backend');
+  assert.ok(shows('Conflicting instruction'));
+  await confirm('Archive');
   await click('Dashboard');
   await click('Settings');
   await confirm('Enable manual access');

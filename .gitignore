@@ -17,6 +17,7 @@
 !contention.cjs
 !benchmark.cjs
 !scale-test.cjs
+!learning-test.cjs
 !panel-test.cjs
 !plugins/project-memory-panel/init.js
 !plugins/project-memory-panel/plugin.toml

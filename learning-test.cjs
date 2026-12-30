@@ -1,0 +1,62 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const os=require('node:os');
+const notes=require('./skills/memo-recall/notes.cjs');
+const access=require('./skills/memo-recall/access.cjs');
+const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'memo-learning-'));
+process.env.LOCALAPPDATA=tmp;
+const tools=['pnpm','yarn','npm','bun','sqlite','postgresql','mysql','mariadb',
+  'jest','vitest','mocha','pytest','prettier','biome'];
+const scopes=['ci','frontend','backend','windows','linux'];
+const alternatives=['yarn','npm','bun','pnpm','mysql','mysql','sqlite','sqlite',
+  'vitest','jest','pytest','mocha','biome','prettier'];
+let cases=0,invalid=0,wrongScope=0;
+try {
+  for(const [i,tool] of tools.entries()) for(const scope of scopes) {
+    const root=path.join(tmp,tool+'-'+scope);
+    fs.mkdirSync(root);
+    const {home}=notes.inProject(root,{op:'where'});
+    access.write(home,{version:1,manual:false,review:true,providers:['fixture'],learn:['fixture']});
+    const cache=new Map();
+    const find=q=>notes.inProject(root,{op:'find',mode:'hints',q},cache,'fixture').notes;
+    const review=args=>notes.review(root,args);
+    const capture=q=>notes.learn(root,'fixture',q,()=>true);
+    const en=`From now on use ${tool} for ${scope}`;
+    const vi=`Từ nay dùng ${tool} cho ${scope}`;
+    for(const q of [en,vi]) {
+      assert.ok(notes.canLearn(q));
+      for(const bad of [`"${q}"`,`${q}?`,`Example: ${q}`,`Ví dụ: ${q}`,`${q} unless disabled`,
+        `${q} nếu có thể`,`Do not ${q}`,`${q} lần này`,`${q} only today`,`${q}\nexcept staging`]) {
+        assert.equal(capture(bad),undefined,bad);
+        invalid++;
+      }
+    }
+    assert.equal(review({op:'list'}).total,0);
+    assert.equal(capture(cases%2?vi:en),'saved');
+    assert.equal(capture(cases%2?en:vi),'skipped');
+    const [{id,rev}]=review({op:'list'}).notes;
+    assert.deepEqual(find(`${tool} ${scope}`),[]);
+    review({op:'confirm',id,rev});
+    assert.equal(find(`${tool} ${scope}`)[0]?.id,id);
+    for(const other of scopes.filter(s=>s!==scope)) {
+      assert.deepEqual(find(`${tool} ${other}`),[]);
+      wrongScope++;
+    }
+    assert.deepEqual(find(`${alternatives[i]} ${scope}`),[]);
+    const old=review({op:'get',id});
+    assert.equal(capture(`Từ nay dùng ${alternatives[i]} cho ${scope}`),'skipped');
+    assert.deepEqual(find(`${tool} ${scope}`),[]);
+    assert.equal(review({op:'get',id}).needsReview,true);
+    assert.throws(()=>review({op:'confirm',id,rev:old.rev}),/revision/);
+    const held=review({op:'get',id});
+    review({op:'archive',id,rev:held.rev});
+    review({op:'restore',id,rev:held.rev});
+    assert.deepEqual(find(`${tool} ${scope}`),[]);
+    cases++;
+  }
+  console.log({cases,invalid,wrongScope});
+} finally {
+  fs.rmSync(tmp,{recursive:true,force:true});
+}

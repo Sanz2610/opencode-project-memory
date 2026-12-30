@@ -167,7 +167,8 @@ export async function setup(ctx) {
       if (!rights.suggest || mode!=='auto' || observations.get(e.sessionID)?.provider!==provider) observations.delete(e.sessionID);
       if (!rights.suggest || mode!=='auto' || awaiting.get(e.sessionID)?.provider!==provider) awaiting.delete(e.sessionID);
       if (!rights.auto || e.model?.providerID!==provider) return;
-      if (!state.resolved) {
+      // Another session can pause, edit or archive a rule between tool steps.
+      if (!state.resolved || state.hint?.includes('"id":"learned-') || state.hint?.includes('"id":"choice-')) {
         const drafts=cache.store(root,provider);
         maintain(mode,drafts);
         const query = fold(part.text.trim().slice(0,500));

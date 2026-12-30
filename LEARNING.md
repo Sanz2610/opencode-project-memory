@@ -25,7 +25,11 @@ The last case shows that pending status alone did not guarantee promotion in thi
 
 The experimental **Settings → Enable learning** switch is opt-in per trusted provider. It is independent of manual access. Missing learning grants deny capture. Removing provider trust or locking the folder removes the associated learning grant. Existing CLI `set` replaces the entire policy and clears learning grants.
 
-Only whole, single-part, matching prompt and message text with matching IDs can qualify. The parser accepts a limited set of explicit English and Vietnamese tool choices in `notes.cjs` (`explicitRule`). It writes a normalized, unconfirmed decision on the first eligible context request. Existing notes are never updated. Saved choices can be recalled by **all trusted providers for the folder**, even after learning is turned off.
+Only whole, single-part, matching prompt and message text with matching IDs can qualify. The parser accepts a limited set of explicit English and Vietnamese tool choices in `notes.cjs` (`explicitRule`). It writes a normalized, pending decision on the first eligible context request. Use **Enable local review → Browse notes → Approve** before automatic recall. Pending choices use active storage slots and remain on disk until edited, archived or deleted. Approved choices can be recalled by **all trusted providers for the folder**, even after learning is turned off.
+
+If a later supported instruction changes the tool in the same group and scope, the existing Markdown is preserved and a `.review-<id>` marker pauses recall. An old approval request cannot resume the rule. Check the original decision, then edit and approve or archive it. Scoped choices require the scope plus a matching tool or group in the search terms. This is deliberately conservative. ID prefixes `learned-` and `choice-` have special handling in this prototype; check legacy IDs before testing. Do not use the same experimental store with an older release: it cannot recognize holds or pending choices.
+
+The pilot also recognizes narrow withdrawal patterns such as “Stop using pnpm for CI” and “Từ nay không dùng pnpm nữa”. These can pause recall while learning is enabled. An unscoped withdrawal checks all supported scopes. More conversational corrections, changed exceptions and indirect statements can still be missed. For example, “CI now uses yarn instead of pnpm” is not a supported correction. Explicitly archive superseded notes. A hold does not remove data already sent to a model.
 
 ## Passive suggestions and review
 
@@ -35,11 +39,13 @@ The completion event is matched by session, directory and provider. It has no un
 
 Use **Enable local review → Suggestions** for the selected provider. Local review permits dashboard editing even with manual skills and CLI off. Ordinary saved notes remain shared across the project's trusted providers.
 
+An existing note mentioning a tool in the same group blocks saving the suggestion, including stale notes that would never rank for recall. The panel displays the related ID and checks the store again at write time. This deliberately blocks some compatible choices across scopes. An unreadable active note also prevents approval.
+
 ## Privacy probes
 
 Isolated function tests, with synthetic strings only: `sanitizeMemoryContent` in `tickernelz/opencode-mem` at `6befa22845` changed private markup and a bearer token, leaving an email, OTP and Vietnamese privacy request unchanged. `fallbackCheckpoint` in `jadmadi/opencode-memory` at `91f8756696` retained a private canary. These probes cover individual functions and cannot establish end-to-end disclosure. Our prototype skips the entire detected turn and never falls back to a transcript.
 
-The synthetic `Từ nay dùng pnpm cho CI` case now saves and recalls across sessions with manual access off. Vietnamese and English package-manager queries match the same rule. Tests also cover scope mismatch, prompt rewrites, revocation, duplicates, archived rules, temporary requests, exceptions and private tags.
+The synthetic `Từ nay dùng pnpm cho CI` case now recalls across sessions after local approval with manual access off. `node learning-test.cjs` exercises 14 tools across five scopes, including 1,400 generated non-instructions and 280 mismatched scopes. These are template-based regression checks, not a real-world error-rate estimate.
 
 ## Before considering release
 

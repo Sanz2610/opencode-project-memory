@@ -24,7 +24,10 @@ function dispatch(request) {
   if (action==='status') return status();
   if (['suggestions','dismiss'].includes(action)) {
     if(action==='dismiss') notes.suggestions(home,provider,'dismiss',[request.code]);
-    return {...status(),suggestions:notes.suggestions(home,provider,'list')};
+    const suggestions=notes.suggestions(home,provider,'list').map(item=>({
+      ...item,related:notes.review(project,{op:'related',suggestionCode:item.code}),
+    }));
+    return {...status(),suggestions};
   }
   if (action==='resize') {
     access.resize(home,request.count);
@@ -65,7 +68,7 @@ function dispatch(request) {
   const call=args=>notes.review(project,args);
   if (action==='get') return {...status(),note:call({op:'get',id,archived}),archived,page};
   if (action==='save') {
-    call({op:'save',id,rev,kind:request.kind,text:request.text});
+    call({op:'save',id,rev,kind:request.kind,text:request.text,suggestionCode:request.code});
     if(request.code) notes.suggestions(home,provider,'dismiss',[request.code]);
   }
   else if (['confirm','archive','restore'].includes(action)) call({op:action,id,rev});

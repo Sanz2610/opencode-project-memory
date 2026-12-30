@@ -7,7 +7,9 @@ const { fork, spawnSync } = require('node:child_process');
 const notes = require('./skills/memo-recall/notes.cjs');
 const assert = require('node:assert/strict');
 const save = (text, rev) => notes({op:'save', id:'race', kind:'lesson', text, rev});
-if (process.send && process.argv[2] === 'worker') {
+const profile=require('./test-profile.cjs');
+if (process.argv[2] === 'worker') {
+  profile.worker();
   process.on('message', rev => {
     try {
       save('writer '+process.pid, rev);
@@ -17,10 +19,9 @@ if (process.send && process.argv[2] === 'worker') {
     }
   });
 } else {
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(),'memo-race-'));
-  process.env.LOCALAPPDATA = temp;
-  require('node:child_process').execFileSync(process.execPath,[require.resolve('./skills/memo-recall/access.cjs'),'set','--manual']);
-  const workers = [fork(__filename,['worker']), fork(__filename,['worker'])];
+  const temp=profile.create();
+  require('node:child_process').execFileSync(process.execPath,[require.resolve('./skills/memo-recall/access.cjs'),'set','--manual'],{env:profile.env()});
+  const workers = [0,1].map(()=>fork(__filename,['worker'],{env:profile.env()}));
   async function main() {
     const {home} = notes({op:'where'});
     const lock = path.join(home,'.writing');
@@ -44,6 +45,6 @@ if (process.send && process.argv[2] === 'worker') {
   }
   main().finally(()=>{
     workers.forEach(worker=>worker.kill());
-    fs.rmSync(temp,{recursive:true,force:true});
+    profile.cleanup(temp);
   });
 }

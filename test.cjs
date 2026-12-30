@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const notes = require('./skills/memo-recall/notes.cjs');
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'memo-test-'));
+const profile=require('./test-profile.cjs'),tmp=profile.create(true);
 const original = process.cwd();
 const storage = path.join(tmp, 'store');
 try {
@@ -222,5 +222,5 @@ try {
   console.log('PASS: isolated scope, validation, Vietnamese, search, revision conflicts, archive/restore, checkpoint, limits, malformed file.');
 } finally {
   process.chdir(original);
-  fs.rmSync(tmp,{recursive:true,force:true});
+  profile.cleanup(tmp);
 }

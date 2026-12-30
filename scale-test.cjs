@@ -4,8 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const assert=require('node:assert/strict');
 const notes=require('./skills/memo-recall/notes.cjs');
 const access=require('./skills/memo-recall/access.cjs');
-const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'memo-scale-'));
-process.env.LOCALAPPDATA=tmp;
+const profile=require('./test-profile.cjs'),tmp=profile.create();
 try {
   const {home}=notes.inProject(tmp,{op:'where'});
   assert.equal(notes.capacity(home),100);
@@ -58,4 +57,4 @@ try {
   put('policy-2','mode=staging');
   assert.deepEqual(hints('mode production'),[]);
   assert.deepEqual(hints('policy 199').map(x=>x.id),['policy-199']);
-} finally { fs.rmSync(tmp,{recursive:true,force:true}); }
+} finally { profile.cleanup(tmp); }

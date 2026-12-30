@@ -5,8 +5,7 @@ const path=require('node:path');
 const os=require('node:os');
 const notes=require('./skills/memo-recall/notes.cjs');
 const access=require('./skills/memo-recall/access.cjs');
-const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'memo-learning-'));
-process.env.LOCALAPPDATA=tmp;
+const profile=require('./test-profile.cjs'),tmp=profile.create();
 const tools=['pnpm','yarn','npm','bun','sqlite','postgresql','mysql','mariadb',
   'jest','vitest','mocha','pytest','prettier','biome'];
 const scopes=['ci','frontend','backend','windows','linux'];
@@ -108,5 +107,5 @@ try {
   }
   console.log({cases,invalid,wrongScope});
 } finally {
-  fs.rmSync(tmp,{recursive:true,force:true});
+  profile.cleanup(tmp);
 }

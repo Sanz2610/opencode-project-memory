@@ -3,11 +3,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
-const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'memo-auto-'));
+import profile from './test-profile.cjs';
+const tmp=profile.create();
 const origin=process.cwd();
-process.env.LOCALAPPDATA=tmp;
-process.env.USERPROFILE=tmp;
-process.env.HOME=tmp;
 const modules = process.argv[2] ? pathToFileURL(path.resolve(process.argv[2]) + path.sep) : new URL('./',import.meta.url);
 const load = async file=>(await import(new URL(file,modules))).default;
 const plugin=await load('plugins/project-memory/index.js');
@@ -550,5 +548,5 @@ try {
   console.log('PASS: hooks, user input, repeated calls, isolated scopes, read-only/off, temporary drafts, TTL, malformed canary and durable checkpoint.');
 } finally {
   process.chdir(origin);
-  fs.rmSync(tmp,{recursive:true,force:true});
+  profile.cleanup(tmp);
 }

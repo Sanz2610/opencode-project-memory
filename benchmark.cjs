@@ -4,8 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const notes = require('./skills/memo-recall/notes.cjs');
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'memo-bench-'));
-process.env.LOCALAPPDATA = tmp;
+const profile=require('./test-profile.cjs'),tmp=profile.create();
 try {
   require('node:child_process').execFileSync(process.execPath,[require.resolve('./skills/memo-recall/access.cjs'),'set','test','--manual']);
   const save = (id, text) => notes({op:'save', kind:'lesson', id, text});
@@ -40,5 +39,5 @@ try {
   }
   console.log({medianLookupMs:{uncached:measure(undefined),warm:measure(cache)},cachedNotes:cache.size});
 } finally {
-  fs.rmSync(tmp,{recursive:true,force:true});
+  profile.cleanup(tmp);
 }

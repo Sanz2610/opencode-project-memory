@@ -14,6 +14,10 @@ const files = [
 ];
 const stat = name=>fs.lstatSync(name,{throwIfNoEntry:false});
 function install(target, action='install') {
+  if(process.env.MEMO_TEST_ROOT || process.env.MEMO_TEST_OWNER) {
+    if(require.main===module) throw Error('Installer CLI disabled in test profiles.');
+    require('./test-profile.cjs').target(target);
+  }
   if (!['install','check','update','uninstall'].includes(action)) throw Error('Expected install, check, update or uninstall');
   if (Number(process.versions.node.split('.')[0])<22) throw Error('Use Node.js 22 or newer.');
   if (!path.isAbsolute(target) || path.resolve(target)===__dirname) throw Error('Use a separate absolute installation directory.');

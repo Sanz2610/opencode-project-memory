@@ -1,12 +1,20 @@
 param([string]$Skills = "$PSScriptRoot\skills")
 $ErrorActionPreference = 'Stop'
 $cli = Join-Path $Skills 'memo-recall\cli.cjs'
-$tempStore = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
-$oldStore = $env:LOCALAPPDATA
+$parent = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
+$tempStore = Join-Path $parent ([guid]::NewGuid().ToString('N'))
+$owned = $false
+$before = @{}
+$names = @('LOCALAPPDATA','HOME','USERPROFILE','APPDATA','TEMP','TMP','XDG_CONFIG_HOME','XDG_DATA_HOME','XDG_CACHE_HOME','XDG_STATE_HOME')
+foreach ($key in $names) { $before[$key] = [Environment]::GetEnvironmentVariable($key,'Process') }
 $encoding = [Console]::OutputEncoding
 try {
-  New-Item -ItemType Directory -Path $tempStore | Out-Null
-  $env:LOCALAPPDATA = $tempStore
+  $dir = New-Item -ItemType Directory -Path $tempStore -ErrorAction Stop
+  if (($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) -or ($dir.Parent.FullName -ne $parent.TrimEnd('\'))) { throw 'Unsafe test directory' }
+  $owned = $true
+  foreach ($key in $names) { [Environment]::SetEnvironmentVariable($key,$tempStore,'Process') }
+  & node -e "const fs=require('fs');if(fs.realpathSync(process.env.LOCALAPPDATA)!==fs.realpathSync(process.argv[1]) || require('os').homedir()!==process.argv[1])process.exit(1)" $tempStore
+  if ($LASTEXITCODE -ne 0) { throw 'Unsafe test profile' }
   & node (Join-Path $Skills 'memo-recall\access.cjs') set --manual | Out-Null
   if ($LASTEXITCODE -ne 0) { throw 'Test policy failed' }
   [Console]::OutputEncoding = $OutputEncoding = [Text.UTF8Encoding]::new($false)
@@ -27,7 +35,9 @@ try {
   if ((Invoke-Note '{"op":"find"}').notes[0].id -ne 'checkpoint') { throw 'Checkpoint failed' }
   'PASS: standalone Node CLI via PowerShell, UTF-8, save, find, archive, list, restore and checkpoint.'
 } finally {
-  $env:LOCALAPPDATA = $oldStore
+  foreach ($key in $names) { [Environment]::SetEnvironmentVariable($key,$before[$key],'Process') }
   [Console]::OutputEncoding = $encoding
-  Remove-Item -LiteralPath $tempStore -Recurse -Force
+  if ($owned -and -not ((Get-Item -LiteralPath $tempStore).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    Remove-Item -LiteralPath $tempStore -Recurse -Force
+  }
 }

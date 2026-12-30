@@ -5,9 +5,9 @@ const path=require('node:path'),fs=require('node:fs'),os=require('node:os');
 const {execFileSync}=require('node:child_process');
 const vm=require('node:vm');
 const install=require('./install.cjs');
-const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'memo-panel-'));
+const profile=require('./test-profile.cjs'),tmp=profile.create();
 const dest=path.join(tmp,'.config','opencode');
-const env={...process.env,LOCALAPPDATA:tmp,USERPROFILE:tmp,HOME:tmp};
+const env=profile.env();
 async function test() {
   install(dest);
   const gui=path.join(dest,'plugins/project-memory-panel');
@@ -230,4 +230,4 @@ async function test() {
   assert.ok(editors.every(ed=>ed.Text()===''));
   console.log('PASS: simulated Desktop controls, real isolated Node actions, project and provider switching, review and revocation.');
 }
-test().finally(()=>fs.rmSync(tmp,{recursive:true,force:true}));
+test().finally(()=>profile.cleanup(tmp));

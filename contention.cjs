@@ -3,7 +3,9 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {fork}=require('node:child_process');
 const assert=require('node:assert/strict');
 const notes=require('./skills/memo-recall/notes.cjs');
-if (process.send && process.argv[2]==='worker') {
+const profile=require('./test-profile.cjs');
+if (process.argv[2]==='worker') {
+  profile.worker();
   const id='writer-'+process.argv[3];
   let rev, retries=0;
   for (let i=0;i<300;i++) {
@@ -18,12 +20,11 @@ if (process.send && process.argv[2]==='worker') {
   }
   if (retries) console.log(id,'busy retries:',retries);
 } else {
-  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'memo-contention-'));
-  process.env.LOCALAPPDATA=tmp;
-  require('node:child_process').execFileSync(process.execPath,[require.resolve('./skills/memo-recall/access.cjs'),'set','--manual']);
+  const tmp=profile.create();
+  require('node:child_process').execFileSync(process.execPath,[require.resolve('./skills/memo-recall/access.cjs'),'set','--manual'],{env:profile.env()});
   async function run() {
     const jobs=Array.from({length:8},(_,i)=>new Promise(resolve=>{
-      const child=fork(__filename,['worker',String(i)],{timeout:60000});
+      const child=fork(__filename,['worker',String(i)],{timeout:60000,env:profile.env()});
       child.once('exit',code=>resolve(code));
     }));
     const codes=await Promise.all(jobs);
@@ -32,5 +33,5 @@ if (process.send && process.argv[2]==='worker') {
     assert.equal(fs.readdirSync(notes({op:'where'}).home).length,9);
     console.log('PASS: 8 writers, 2400 updates and no remaining lock or temporary files.');
   }
-  run().finally(()=>fs.rmSync(tmp,{recursive:true,force:true}));
+  run().finally(()=>profile.cleanup(tmp));
 }

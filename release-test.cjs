@@ -3,9 +3,9 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const assert=require('node:assert/strict');
 const {execFileSync}=require('node:child_process');
 const install=require('./install.cjs');
-const temp=fs.mkdtempSync(path.join(os.tmpdir(),'opencode-install-'));
+const profile=require('./test-profile.cjs'),temp=profile.create();
 const dest=path.join(temp,'Mô phỏng Windows','.config','opencode');
-function run(exe,args){execFileSync(exe,args,{cwd:__dirname,stdio:'inherit',timeout:45000});}
+function run(exe,args){execFileSync(exe,args,{cwd:__dirname,env:profile.env(),stdio:'inherit',timeout:45000});}
 try {
   fs.mkdirSync(dest,{recursive:true});
   const canary=path.join(dest,'opencode.json');
@@ -24,7 +24,7 @@ try {
   const backup=install(dest,'update').split('backup: ')[1];
   assert.equal(fs.readFileSync(path.join(backup,'commands','recall.md'),'utf8'),'older version');
   install(dest,'check');
-  const env={...process.env,LOCALAPPDATA:temp};
+  const env=profile.env();
   const access=path.join(dest,'skills/memo-recall/access.cjs');
   const cli=path.join(dest,'skills/memo-recall/cli.cjs');
   const policy=(...args)=>execFileSync(process.execPath,[access,...args],{env,cwd:temp,encoding:'utf8'});
@@ -45,4 +45,4 @@ try {
   assert.equal(fs.readFileSync(canary,'utf8'),'untouched');
   assert.match(install(dest),/16 files/);
   console.log('PASS: isolated install, conflicts, reinstall, update, backup, uninstall, user configuration preserved.');
-} finally {fs.rmSync(temp,{recursive:true,force:true});}
+} finally {profile.cleanup(temp);}

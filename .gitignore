@@ -3,6 +3,7 @@
 !.gitattributes
 !.gitignore
 !README.md
+!AGENTS.md
 !SETUP.md
 !LEARNING.md
 !LICENSE
@@ -19,6 +20,8 @@
 !scale-test.cjs
 !learning-test.cjs
 !host-test.cjs
+!test-profile.cjs
+!isolation-test.cjs
 !panel-test.cjs
 !plugins/project-memory-panel/init.js
 !plugins/project-memory-panel/plugin.toml

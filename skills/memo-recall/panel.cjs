@@ -84,6 +84,7 @@ module.exports.main=function() {
     process.stdout.write(JSON.stringify(dispatch(JSON.parse(input))));
   } catch (e) {
     const reason=/revision mismatch|Policy changed/.test(e.message)?'Changed elsewhere. Refresh before retrying.':
+      /Learned scope changed/.test(e.message)?'The text must match the tool group and scope. Use a new note for a different rule.':
       /sensitive/.test(e.message)?'Possible sensitive data. Omit it.':
       /Duplicate of|Possible conflict/.test(e.message)?'Duplicate or conflicting note. Review existing rules.':
       /active notes maximum/.test(e.message)?'Storage full. Archive a note or increase capacity.':

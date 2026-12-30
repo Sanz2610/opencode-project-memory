@@ -38,7 +38,9 @@ function selectHints(rows, terms) {
   }
   for (const {id,kind,date,text,confirmed} of rows) {
     if (kind==='checkpoint' || (conflicts.size && ruleParts(text).some(([key])=>conflicts.has(key)))) continue;
-    if(id.startsWith('learned-') && !confirmed) continue;
+    if(id.startsWith('learned-') && (!confirmed || explicitRule(text)?.id!==id)) continue;
+    if(/^choice-[a-z]+-(ci|frontend|backend|linux|windows|project)$/.test(id) &&
+        observation(text)!==id.slice(7).replace('-',':')) continue;
     if(id.startsWith('learned-') || /^choice-[a-z]+-(ci|frontend|backend|linux|windows|project)$/.test(id)) {
       const scopes=['ci','frontend','backend','windows','linux'];
       const scope=id.split('-').at(-1);
@@ -450,6 +452,12 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1, s
       ({kind,text}=current);
     }
     if (op==='restore') ({kind,text}=current);
+    if(op!=='archive' && id.startsWith('learned-')) {
+      check(kind==='decision' && explicitRule(text)?.id===id,'Learned scope changed. Archive this note and create a new one.');
+    }
+    if(op!=='archive' && /^choice-[a-z]+-(ci|frontend|backend|linux|windows|project)$/.test(id)) {
+      check(observation(text)===id.slice(7).replace('-',':'),'Learned scope changed. Use a new note ID.');
+    }
     if (op!=='archive' && kind!=='checkpoint') {
       for (const name of names(home)) {
         if (name===id+'.md') continue;

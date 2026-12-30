@@ -46,6 +46,10 @@ try {
     }
     assert.deepEqual(find(`${alternatives[i]} ${scope}`),[]);
     const old=review({op:'get',id});
+    const changedScope=scope==='ci'?'frontend':'ci';
+    assert.throws(()=>review({op:'save',kind:'decision',id,rev:old.rev,
+      text:`Always use ${tool} for ${changedScope}`}),/scope changed/);
+    assert.equal(review({op:'get',id}).rev,old.rev);
     assert.equal(capture(`Từ nay dùng ${alternatives[i]} cho ${scope}`),'skipped');
     assert.deepEqual(find(`${tool} ${scope}`),[]);
     assert.equal(review({op:'get',id}).needsReview,true);

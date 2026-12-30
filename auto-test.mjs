@@ -248,6 +248,7 @@ try {
   approve(readChoice().rev);
   assert.match(JSON.stringify(await turn('Fix pnpm for CI','later')),/learned-package-manager-ci/);
   for(const change of ['Stop using pnpm for CI','Từ nay không dùng pnpm nữa',
+    'CI giờ chuyển sang Yarn thay cho pnpm rồi ông.', 'CI now uses yarn instead of pnpm.',
     'Tôi không muốn dùng pnpm cho CI','Không thích dùng pnpm cho CI',"I don't want to use pnpm anymore"]) {
     assert.doesNotMatch(JSON.stringify(await turn(change)),/learned-package-manager-ci/);
     assert.equal(readChoice().needsReview,true);

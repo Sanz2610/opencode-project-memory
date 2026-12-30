@@ -46,6 +46,13 @@ try {
     }
     assert.deepEqual(find(`${alternatives[i]} ${scope}`),[]);
     const old=review({op:'get',id});
+    assert.match(fs.readFileSync(path.join(home,id+'.md'),'utf8'),/ \| reviewed-format:1\n/);
+    for(const sentence of [`${scope} now uses ${alternatives[i]} instead of ${tool}?`,
+      `Ví dụ: ${scope} giờ chuyển sang ${alternatives[i]} thay cho ${tool}.`,
+      `${scope} now uses ${alternatives[i]} instead of ${tool} only today`]) {
+      assert.equal(capture(sentence),undefined);
+      assert.equal(review({op:'get',id}).rev,old.rev);
+    }
     const changedScope=scope==='ci'?'frontend':'ci';
     assert.throws(()=>review({op:'save',kind:'decision',id,rev:old.rev,
       text:`Always use ${tool} for ${changedScope}`}),/scope changed/);

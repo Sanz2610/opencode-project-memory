@@ -196,6 +196,15 @@ function explicitRule(raw) {
 // A cancellation can suspend a learned choice, never create or replace one.
 function withdrawal(raw) {
   if(typeof raw!=='string' || raw.length>128 || /[\p{Cc}\p{Cf}]/u.test(raw)) return;
+  const s=raw.normalize('NFC').trim().toLowerCase();
+  const changed=/^(ci|frontend|backend|linux|windows) (?:(?:giờ |đã )?(?:chuyển sang|dùng) ([a-z]+) thay (?:cho )?([a-z]+)(?: rồi)?(?: ông)?|now uses ([a-z]+) instead of ([a-z]+))[.!]?$/.exec(s);
+  if(changed) {
+    const [,scope,nextVI,oldVI,nextEN,oldEN]=changed;
+    const old=oldVI||oldEN,next=nextVI||nextEN;
+    const rule=explicitRule(`always use ${old} for ${scope}`);
+    if(rule && old!==next && choices[rule.group].includes(next)) return {...rule,retract:true,scope};
+    return;
+  }
   const m=/^(?:(?:từ nay |từ giờ |tôi |tui |mình )?(?:không (?:(?:muốn|thích) )?(?:sử dụng|dùng)|đừng dùng|bỏ)|stop using|(?:i |we )?(?:do not|don['’]t|never) (?:want to )?use) ([a-z]+)(?: (?:cho|trong|for|in|on) (ci|frontend|backend|windows|linux))?(?: nữa| anymore)?[.!…]*$/u.exec(raw.normalize('NFC').trim().toLowerCase());
   if(!m) return;
   const rule=explicitRule(`always use ${m[1]}${m[2]?' for '+m[2]:''}`);
@@ -309,7 +318,7 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1, s
     const raw = bytes.toString('utf8');
     const rev = hash(bytes);
     if (metadataOnly) return {id:name, rev};
-    const m = /^# (\w+) \| (\d{4}-\d\d-\d\d)(?: \| confirmed:([a-f0-9]{24}))?\n\n([^\n]+)\n?$/.exec(raw.replace(/\r\n/g, '\n'));
+    const m = /^# (\w+) \| (\d{4}-\d\d-\d\d)(?: \| confirmed:([a-f0-9]{24}))?(?: \| reviewed-format:1)?\n\n([^\n]+)\n?$/.exec(raw.replace(/\r\n/g, '\n'));
     check(m && Number.isFinite(Date.parse(m[2])) &&
       new Date(m[2]).toISOString().slice(0,10)===m[2], 'Malformed note.');
     validate(name, m[1], m[4]);
@@ -345,6 +354,14 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1, s
     check(Number.isSafeInteger(page) && page > 0, 'Invalid page.');
     check(typeof q === 'string' && q.length <= 160, 'Keep search terms short.');
     const all = names(folder);
+    if(reviewing && op==='list' && !archived) {
+      const priority=new Set();
+      for(const file of all) if(file.startsWith('learned-')) {
+        try {if(pendingRule(read(folder,file.slice(0,-3)))) priority.add(file);}
+        catch { /* normal listing reports malformed notes */ }
+      }
+      all.sort((a,b)=>Number(priority.has(b))-Number(priority.has(a)));
+    }
     if (hintsCache && mode==='hints') {
       const livePaths = new Set(all.map(n=>path.join(folder,n)));
       for (const p of hintsCache.keys()) if (!livePaths.has(p)) hintsCache.delete(p);
@@ -482,7 +499,9 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1, s
       check(!inspect(cold), 'ID archived. Restore it or choose a different ID.');
       const date=today();
       const stamp=op==='confirm' ? ` | confirmed:${hash([id,kind,date,text.trim()].join('\n'))}` : '';
-      const data = `# ${kind} | ${date}${stamp}\n\n${text.trim()}\n`;
+      // Older readers cannot enforce holds or scope; make them skip these notes.
+      const format=id.startsWith('learned-') || /^choice-[a-z]+-(ci|frontend|backend|linux|windows|project)$/.test(id) ? ' | reviewed-format:1' : '';
+      const data = `# ${kind} | ${date}${stamp}${format}\n\n${text.trim()}\n`;
       const tmp = path.join(home, randomUUID() + '.tmp');
       fs.writeFileSync(tmp, data, { flag: 'wx', mode: 0o600 });
       try { fs.renameSync(tmp, live); }

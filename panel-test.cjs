@@ -46,7 +46,11 @@ async function test() {
     },
     AddCommand:c=>command=c,AddPanel:p=>panel=p,
   };
-  const ui={col:(_,items)=>items,row:(_,items)=>items,button:b=>b,text:text=>({text}),field:props=>({field:props})};
+  const ui={col:(_,items)=>items,row:(_,items)=>items,button:b=>b,text:text=>({text}),field:props=>{
+    // Desktop rejects string sizes on fields, even though buttons accept them.
+    if(props.size!==undefined) assert.equal(typeof props.size,'number','field size must be a number');
+    return {field:props};
+  }};
   const sandbox={module:{},task:{spawn:fn=>job=fn()},require:id=>{
     if(id==='@opencode/ui')return ui;
     assert.equal(id,'@opencode/plugin');

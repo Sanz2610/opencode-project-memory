@@ -187,7 +187,7 @@ module.exports = plugin.defineWindow((ctx) => {
             }, note.kind === kind ? "primary" : "outline"))),
             note.rev ? title("Content") : note.kind === "checkpoint" ? sub("checkpoint") :
               ui.field({ editor: name, w: "full", placeholder: "Note ID · lowercase-with-dashes" }),
-            ui.field({ editor: body, w: "full", minH: 180, multiline: true, size: "large", invalid: text.length > 420, placeholder: "Write a project note. Omit secrets." }),
+            ui.field({ editor: body, w: "full", minH: 180, multiline: true, invalid: text.length > 420, placeholder: "Write a project note. Omit secrets." }),
             sub(text.length + " / 420  ·  " + (text.length > 420 ? "Shorten the note to save." : "Line breaks are saved as spaces.")),
             row([button("Cancel", () => { clearEditors(); s.edit = null; changed.Fire() }),
               button("Save", () => ask("Save this note for trusted providers?\n\n" + text, "save", {

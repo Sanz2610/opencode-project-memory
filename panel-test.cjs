@@ -116,7 +116,12 @@ async function test() {
   assert.ok(invoke({project:status.project,action:'list'}).error);
   assert.ok(invoke({project:status.project,action:'trust',provider:'other',policy:null}).error);
   assert.ok(invoke({project:tmp,action:'manual',policy:status.policy}).error);
-  await confirm('Enable manual access');
+  await confirm('Enable suggestions');
+  await confirm('Enable local review');
+  assert.equal(invoke({action:'status'}).policy.manual,false);
+  await click('Suggestions');
+  assert.ok(shows('No pending'));
+  await click('Dashboard');
   assert.ok(shows('Notes · 0 / 200'));
   assert.ok(button('Browse notes'));
   await click('New note');
@@ -159,6 +164,32 @@ async function test() {
   assert.ok(button('sample-rule'));
   await click('Dashboard');
   assert.ok(shows('Notes · 1 / 200'));
+  assert.equal(invoke({action:'status'}).policy.manual,false);
+  const cli=path.join(dest,'skills/memo-recall/cli.cjs');
+  const blocked=require('node:child_process').spawnSync(process.execPath,[cli],
+    {env,cwd:root,input:'{"op":"list","review":true}',encoding:'utf8'});
+  assert.equal(blocked.status,1);
+  assert.match(blocked.stderr,/locked/);
+  execFileSync(process.execPath,['-e',`
+    const notes=require(process.argv[1]);
+    const {home}=notes.inProject(process.cwd(),{op:'where'});
+    notes.suggestions(home,'beta','stage',['vitest:ci','pnpm:ci'],()=>true);
+  `,path.join(dest,'skills/memo-recall/notes.cjs')],{cwd:root,env});
+  await click('Suggestions');
+  assert.ok(shows('vitest'));
+  await click('Dismiss');
+  assert.ok(!shows('vitest'));
+  await click('Review');
+  assert.equal(editors[0].Text(),'choice-pnpm-ci');
+  await confirm('Save');
+  assert.ok(button('choice-pnpm-ci'));
+  await click('Dashboard');
+  await click('Suggestions');
+  assert.ok(shows('No pending'));
+  await click('Dashboard');
+  await click('Settings');
+  await confirm('Enable manual access');
+  assert.equal(invoke({action:'status'}).policy.manual,true);
   await confirm('Lock all');
   assert.ok(!shows('Notes · 1 / 200'));
   assert.ok(!button('Browse notes'));

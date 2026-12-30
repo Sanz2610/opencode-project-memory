@@ -68,7 +68,7 @@ module.exports = plugin.defineWindow((ctx) => {
       if (!result) result = { error: "Check Node.js 22+ on PATH, the global installation and Desktop process permission." }
       if (retain && action === "save" && result.error) {
         state = { key: route.key, data, edit: previous.edit, error: result.error }
-      } else if (retain && action === "resume" && result.policy && result.policy.manual && result.project === data.project) {
+      } else if (retain && action === "resume" && result.policy && (result.policy.review || result.policy.manual) && result.project === data.project) {
         state = { key: route.key, data, edit: previous.edit, error: previous.error }
       } else {
         clearEditors()
@@ -148,9 +148,22 @@ module.exports = plugin.defineWindow((ctx) => {
             row([button("Cancel", () => { clearEditors(); s.edit = null; changed.Fire() }),
               button("Save", () => ask("Save this note in the project store?", "save", {
                 id: note.kind === "checkpoint" ? "checkpoint" : name.Text(), text: body.Text(),
-                kind: note.kind, rev: note.rev,
+                kind: note.kind, rev: note.rev, code: note.code, provider: route.provider,
               }), "primary")]),
           ]))
+        } else if (data.suggestions) {
+          pages.push(row([button("Dashboard", () => run("status"))]), title("Suggestions · " + route.provider),
+            sub("Repeated project statements. Check the scope before saving. Unsaved items stay out of recall."))
+          if (!data.suggestions.length) pages.push(sub("No pending suggestions."))
+          for (const item of data.suggestions) pages.push(card([ui.text(item.text, { wrap: true }), row([
+            button("Review", () => {
+              name.SetText("choice-" + item.code.replace(":", "-"))
+              body.SetText(item.text)
+              s.edit = { kind: "decision", code: item.code }
+              changed.Fire()
+            }),
+            button("Dismiss", () => run("dismiss", { provider: route.provider, code: item.code })),
+          ])]))
         } else if (data.note) {
           const n = data.note
           const target = { id: n.id, rev: n.rev, archived: data.archived, page: data.page }
@@ -199,26 +212,36 @@ module.exports = plugin.defineWindow((ctx) => {
             ask("Allow " + provider + " to receive relevant notes and recent file paths for this folder? Check its endpoint first.", "trust", { provider }), "primary")]))
           else if (enabled) auto.push(sub(data.mode === "read-only" ? "Read-only · no new edit drafts." : "Relevant notes and recent file paths may be shared."))
           pages.push(card(auto))
-          const notes = [title(policy.manual ? "Notes · " + data.count + " / " + data.capacity : "Notes · limit " + data.capacity),
-            sub(policy.manual ? "Manual access on · all providers" : "Manual access off · manage in Settings")]
-          if (policy.manual && data.count >= data.capacity) notes.push(sub("At capacity. Archive a note or raise the limit in Settings."))
-          if (policy.manual) notes.push(row([
+          const review = policy.review || policy.manual
+          const notes = [title(review ? "Notes · " + data.count + " / " + data.capacity : "Notes · limit " + data.capacity),
+            sub(policy.manual ? "Manual access on · all providers" : "Manual access off · recommended")]
+          if (!review && !data.invalid) notes.push(row([button("Enable local review", () => ask("Allow the local dashboard helper to read and edit notes? Agent skills and CLI stay locked. Saved notes may be recalled by trusted providers.", "review"))]))
+          if (review && data.count >= data.capacity) notes.push(sub("At capacity. Archive a note or raise the limit in Settings."))
+          if (review) notes.push(row([
             button("Browse notes", () => run("list"), "primary"),
             button("New note", () => { s.error = null; s.edit = { kind: "decision" }; changed.Fire() }),
           ]))
+          if (review && provider) notes.push(row([button("Suggestions", () => run("suggestions", { provider }))]))
           pages.push(card(notes))
           const controls = [button(s.details ? "Hide settings" : "Settings", () => { s.details = !s.details; changed.Fire() }), refresh]
-          if (data.invalid || policy.manual || providers.length) controls.push(button("Lock all", () =>
-            ask("Revoke automatic and manual access? Notes stay on disk.", "lock"), "outline"))
+          if (data.invalid || review || providers.length) controls.push(button("Lock all", () =>
+            ask("Revoke all project grants, including local review? Notes stay on disk.", "lock"), "outline"))
           pages.push(row(controls))
           if (s.details) {
             if (trusted) {
               const learning = policy.learn && policy.learn.includes(provider)
+              const suggest = policy.suggest && policy.suggest.includes(provider)
               pages.push(card([title("Learn explicit rules · " + (learning ? "On" : "Off")),
                 sub("Pilot: say “From now on use pnpm for CI” or “Từ nay dùng pnpm cho CI”."),
                 row([button(learning ? "Stop learning" : "Enable learning", () =>
                   ask(learning ? "Stop learning on " + provider + "? Saved rules remain." :
                     "Save supported tool choices from prompts on " + provider + "? All trusted providers for this folder may recall them. Existing rules stay unchanged.", "learn", { provider }))]),
+              ]))
+              pages.push(card([title("Suggestions · " + (suggest ? "On" : "Off")),
+                sub("At compaction, flag repeated tool choices for local review. No extra model call."),
+                row([button(suggest ? "Stop suggestions" : "Enable suggestions", () =>
+                  ask(suggest ? "Stop collecting suggestions? Existing ones expire after seven days." :
+                    "Queue repeated project tool choices on " + provider + " for local review? Only approved notes enter recall.", "suggest", { provider }))]),
               ]))
             }
             if (providers.length) {
@@ -226,10 +249,11 @@ module.exports = plugin.defineWindow((ctx) => {
               for (const id of providers) grants.push(row([button("Remove " + id, () => ask("Remove " + id + " from automatic access?", "remove", { provider: id }))]))
               pages.push(card(grants))
             }
+            if (policy.review && !policy.manual) pages.push(button("Disable local review", () => ask("Disable dashboard note access?", "review")))
             if (!data.invalid) pages.push(card([title("Manual access"),
-              sub("Enables note browsing, skills and CLI reads and writes under every provider."),
+              sub("Leave off unless you need skills or CLI reads and writes under every provider."),
               row([button(policy.manual ? "Disable manual access" : "Enable manual access", () =>
-                ask(policy.manual ? "Disable manual tools and note browsing?" : "Allow manual reads and writes under ALL providers for this folder?", "manual"))]),
+                ask(policy.manual ? "Disable manual tools?" : "Allow manual reads and writes under ALL providers for this folder?", "manual"))]),
             ]))
             pages.push(card([title("Note limit"), sub("Lowering the limit keeps existing notes."),
               row([40,100,200].map(count => button(String(count), () => {

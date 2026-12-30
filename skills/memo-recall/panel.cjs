@@ -16,17 +16,21 @@ function dispatch(request) {
   const flag=name=>dirs.some(dir=>fs.existsSync(path.join(dir,name)));
   function status() {
     const policy=access.read(home)??null;
-    const count=policy?.manual ? fs.readdirSync(home).filter(name=>name.endsWith('.md')).length : undefined;
+    const count=access(home).review ? fs.readdirSync(home).filter(name=>name.endsWith('.md')).length : undefined;
     return {project,policy,count,capacity:notes.capacity(home),
       invalid:!policy && fs.existsSync(path.join(home,'access.json')),
       mode:flag('memo.off')?'off':flag('memo.readonly')?'read-only':'normal'};
   }
   if (action==='status') return status();
+  if (['suggestions','dismiss'].includes(action)) {
+    if(action==='dismiss') notes.suggestions(home,provider,'dismiss',[request.code]);
+    return {...status(),suggestions:notes.suggestions(home,provider,'list')};
+  }
   if (action==='resize') {
     access.resize(home,request.count);
     return status();
   }
-  if (['trust','remove','manual','lock','learn'].includes(action)) {
+  if (['trust','remove','manual','lock','learn','review','suggest'].includes(action)) {
     if (policy===undefined) throw Error('Refresh required.');
     const next={version:1,manual:policy?.manual??false,providers:policy?.providers??[]};
     if (action==='lock') {
@@ -35,26 +39,35 @@ function dispatch(request) {
     } else {
       if (status().invalid) throw Error('Reset invalid policy first.');
       let learn=policy?.learn??[];
-      if (action==='manual') next.manual=!next.manual;
-      else if (action==='learn') {
+      let suggest=policy?.suggest??[];
+      if(policy?.review) next.review=true;
+      if(action==='review') next.review=!next.review;
+      else if (action==='manual') next.manual=!next.manual;
+      else if (action==='learn' || action==='suggest') {
         if (!access.validID(provider) || !next.providers.includes(provider)) throw Error('Untrusted provider.');
-        learn=learn.includes(provider)?learn.filter(id=>id!==provider):[...learn,provider];
+        const toggle=list=>list.includes(provider)?list.filter(id=>id!==provider):[...list,provider];
+        if(action==='learn') learn=toggle(learn);
+        else suggest=toggle(suggest);
       }
       else {
         if (!access.validID(provider)) throw Error('Invalid provider.');
         next.providers=next.providers.filter(x=>x!==provider);
         if (action==='trust') next.providers.push(provider);
         if (action==='remove') learn=learn.filter(id=>id!==provider);
+        if (action==='remove') suggest=suggest.filter(id=>id!==provider);
       }
       if (learn.length) next.learn=learn;
+      if (suggest.length) next.suggest=suggest;
     }
     access.write(home,next,policy);
     return status();
   }
-  // Note actions use the same manual gate and revision checks as the CLI.
-  const call=args=>notes(args,project);
+  const call=args=>notes.review(project,args);
   if (action==='get') return {...status(),note:call({op:'get',id,archived}),archived,page};
-  if (action==='save') call({op:'save',id,rev,kind:request.kind,text:request.text});
+  if (action==='save') {
+    call({op:'save',id,rev,kind:request.kind,text:request.text});
+    if(request.code) notes.suggestions(home,provider,'dismiss',[request.code]);
+  }
   else if (['confirm','archive','restore'].includes(action)) call({op:action,id,rev});
   else if (action!=='list') throw Error('Unknown action.');
   const list=call({op:'list',archived,page});

@@ -6,11 +6,12 @@
 
 Use the [Desktop dashboard](README.md#desktop-dashboard-experimental) or [local terminal](README.md#authorize-a-project-user-action) for project authorization. A provider grant covers automatic hints and drafts. Saving durable notes via skills also requires manual permission.
 
-The plugin runs inside OpenCode. It uses three hooks and makes no separate model requests.
+The experimental plugin uses four hooks and makes no separate model requests.
 
 1. **`prompt`** keeps a message ID and a hash in memory. The plugin skips recognized opt-outs and manual memory commands.
 2. **`context`** checks the active user message against that ID, falling back to the hash if an ID is missing. It checks the session directory and excludes child sessions. Relevant notes are marked as untrusted historical data and added to the outgoing request. The saved chat stays unchanged.
 3. **`execute.after`** records recent edits only when a completed tool reports added or modified files in `result.metadata.files`. The plugin filters paths and skips deleted files, external paths, and unsupported file types. Edits made through a terminal or another application may be invisible to it.
+4. **`compaction`** checks repeated, previously eligible project statements for [local review](LEARNING.md) when suggestions are enabled. It leaves the model request and result untouched.
 
 The request can include up to two notes or a checkpoint and an edit draft. The budget is 800 UTF-16 code units of JSON after escaping, plus a short label. OpenCode may send the same context again during later tool steps. Included notes and paths may be processed by your model provider and count toward token usage.
 

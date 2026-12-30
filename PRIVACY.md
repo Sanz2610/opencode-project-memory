@@ -1,6 +1,6 @@
 # Privacy and data flow
 
-This describes **v1.5.1**. Local storage does not guarantee local inference. When you use a hosted model, assume it can receive recalled information.
+This describes the **learning research branch**. Local storage does not guarantee local inference. When you use a hosted model, assume it can receive recalled information.
 
 | Path | Data that may reach the model |
 | --- | --- |
@@ -17,7 +17,11 @@ The plugin does not run a separate background model or send its own analytics. I
 
 The [local authorization command](README.md#authorize-a-project-user-action) and [Desktop dashboard](README.md#desktop-dashboard-experimental) write `access.json` inside the current folder's Markdown store, outside the repository. Missing, invalid or unreadable policies deny access. The installer does not create grants. The policy remains after uninstall.
 
-Opening the panel reads local settings. With manual access enabled, it counts active Markdown files without loading their bodies. Browsing or changing notes requires manual permission. Its command and panel use the local Desktop server only. Data can remain visible until refreshed or closed. Close the panel after use. Revocation does not redact past outputs or stop operations already in flight.
+Local review lets the Desktop helper count, browse and change notes. It leaves the standard CLI and skills locked. Manual access includes review. The helper cannot authenticate that a human clicked a button: a process with shell access can also launch it. Close the panel after use. Revocation does not redact past outputs or stop operations already in flight.
+
+Explicit learning and suggestions require independent provider grants. Saved rules become available to other trusted providers in this project. The local suggestion queue stores controlled tool and scope codes and timestamps. Items expire from view after seven days; disk cleanup occurs on the next queue write. Revocation preserves these files. See [Learning experiments](LEARNING.md).
+
+The automatic privacy filter skips detected sensitive prompts and may also reject benign examples. It cannot detect every secret. It does not remove the original prompt from chat, hide it from providers or govern other tools. Explicit `<private>` remains available.
 
 Provider-specific draft filenames prevent automatic reuse across provider IDs. Reauthorizing the same ID can make an unexpired draft available again. Notes and saved checkpoints are shared within the folder. A different model or endpoint under a trusted ID inherits the same automatic grant.
 

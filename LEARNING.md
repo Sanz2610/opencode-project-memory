@@ -25,13 +25,25 @@ The last case shows that pending status alone did not guarantee promotion in thi
 
 The experimental **Settings → Enable learning** switch is opt-in per trusted provider. It is independent of manual access. Missing learning grants deny capture. Removing provider trust or locking the folder removes the associated learning grant. Existing CLI `set` replaces the entire policy and clears learning grants.
 
-Only whole, single-part, matching prompt and message text with matching IDs can qualify. The parser accepts a limited set of explicit English and Vietnamese tool choices in `notes.cjs` (`explicitRule`). It writes a normalized, unconfirmed decision on the first eligible context request. No conversation transcript, compaction summary or model-generated suggestion is ingested. Existing notes are never updated. Saved choices can be recalled by **all trusted providers for the folder**, even after learning is turned off. Archiving or viewing notes in the dashboard still requires manual permission.
+Only whole, single-part, matching prompt and message text with matching IDs can qualify. The parser accepts a limited set of explicit English and Vietnamese tool choices in `notes.cjs` (`explicitRule`). It writes a normalized, unconfirmed decision on the first eligible context request. Existing notes are never updated. Saved choices can be recalled by **all trusted providers for the folder**, even after learning is turned off.
+
+## Passive suggestions and review
+
+With **Enable suggestions** on, two distinct user messages in one session stating the same supported choice (such as “This project uses vitest for CI.”) can produce a local suggestion. The compaction hook checks previously observed IDs and digests, suppresses competing choices in the same group, and stages codes in memory. A matching `session.compaction.ended` event within five minutes is required before writing to disk. Missing provider or directory metadata, failure or session deletion discards the batch. The hook leaves the summary and compaction prompt untouched. Restarting the plugin loses pending observations. The queue holds up to eight codes per provider. No suggestion is searchable until the user reviews and saves it.
+
+The completion event is matched by session, directory and provider. It has no unique precomputation ID, so overlapping compactions can lead to missed or misattributed suggestions. Already queued suggestions and durable notes are project data and survive session deletion. These are reasons to keep human review and leave the experiment off by default.
+
+Use **Enable local review → Suggestions** for the selected provider. Local review permits dashboard editing even with manual skills and CLI off. Ordinary saved notes remain shared across the project's trusted providers.
+
+## Privacy probes
+
+Isolated function tests, with synthetic strings only: `sanitizeMemoryContent` in `tickernelz/opencode-mem` at `6befa22845` changed private markup and a bearer token, leaving an email, OTP and Vietnamese privacy request unchanged. `fallbackCheckpoint` in `jadmadi/opencode-memory` at `91f8756696` retained a private canary. These probes cover individual functions and cannot establish end-to-end disclosure. Our prototype skips the entire detected turn and never falls back to a transcript.
 
 The synthetic `Từ nay dùng pnpm cho CI` case now saves and recalls across sessions with manual access off. Vietnamese and English package-manager queries match the same rule. Tests also cover scope mismatch, prompt rewrites, revocation, duplicates, archived rules, temporary requests, exceptions and private tags.
 
 ## Before considering release
 
 - Verify real Desktop prompt IDs, metadata, tool steps and cancellation behavior. Matching IDs do not authenticate a human author. A request can fail after a rule was saved.
-- Support local review and correction without broad manual grants. Make skipped and conflicting decisions visible locally. The prototype conservatively blocks a whole tool group if a related note exists, even across scopes, and can still miss paraphrased conflicts.
+- Make skipped and conflicting decisions visible locally. The prototype conservatively blocks a whole tool group if a related note exists, even across scopes, and can still miss paraphrased conflicts.
 - Benchmark more natural Vietnamese, negatives, unrelated queries and larger rule sets. Test write latency under contention. The pilot runs synchronous local writes; zero extra model calls does not mean zero context cost.
-- Keep inferred knowledge separate. For a future compaction experiment, verify provenance, private-turn exclusions, provider identity, deletion and replay protection before accepting candidates. Do not store raw summaries as a fallback.
+- Test provider changes, session deletion and event replay in a real host before broadening the parser. Keep inferred knowledge separate.

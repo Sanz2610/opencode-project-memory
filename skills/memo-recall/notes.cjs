@@ -98,10 +98,16 @@ function validate(id, kind, text) {
     'Use decision, lesson, preference or checkpoint (reserved id checkpoint).');
   check(typeof text === 'string' && text.trim() && text.length <= 420 &&
     !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(text), 'Expected one line, 1–420 characters.');
+  check(![text,id].some(isPrivate), 'Possible sensitive data; omit it.');
+}
+function isPrivate(value) {
+  if(typeof value!=='string' || value.length>16000) return true;
+  const clean=value.normalize('NFKC').replace(/\p{Cf}/gu,'');
   // Backstop only. Do not pass sensitive material to the tool in the first place.
-  const sensitive = /-----BEGIN .*PRIVATE KEY|(?:password|passwd|pwd|secret|token|api[-_ ]?key|mật khẩu|authorization)["']?\s*[:=]|bearer\s+\S+|(?:sk-|gh[pousr]_|github_pat_|AKIA|xox[baprs]-)[\w-]{8,}|eyJ[\w-]+\.[\w-]+\.|[^\s@]+@[^\s@]+\.[^\s@]+|:\/\/[^/\s]+:[^/\s]+@/i;
+  const sensitive = /-----BEGIN .*PRIVATE KEY|(?:password|passwd|pwd|secret|token|api[-_ ]?key|mật khẩu|authorization)["']?\s*[:=]|bearer\s+\S+|(?:sk-|gh[pousr]_|github_pat_|AKIA|xox[baprs]-)[\w-]{8,}|eyJ[\w-]+\.[\w-]+\.|[^\s@]@[^\s@]+\.[^\s@]+|:\/\/[^/\s]+:[^/\s]+@/i;
   const extra = /(?:password|passwd|mật khẩu|api[-_ ]?key|secret|access[-_ ]?token)\s+(?:is|là)\s+\S|basic\s+[\w+/]{12,}={0,2}|[?&](?:sig|signature|x-amz-signature)=|https?:\/\/(?:[^/\s]+\.(?:internal|corp|local)|localhost|127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)|(?:cccd|cmnd|căn cước)\D{0,10}\d(?:[ .-]?\d){8,11}\b|(?<!\d)(?:0|\+?84)[35789](?:[ .-]?\d){8}(?!\d)/iu;
-  check(![text,id].some(v => sensitive.test(v) || extra.test(v) || /<\/?private\b/i.test(v)), 'Possible sensitive data; omit it.');
+  const personal=/<\/?private\b|(?:riêng tư|giữ kín|đừng chia sẻ|bảo mật nội bộ|keep (?:this )?private|strictly confidential|off the record)|\b(?:otp|pin|passcode|verification code|mã xác thực|mã otp)\D{0,12}\d{4,8}\b|(?:password|passwd|mật khẩu|api[-_ ]?key|access[_ -]?token|secret|authorization|cookie|session[_ -]?id)\s*(?:[:=]|\bis\b|là)\s*\S|\b(?:\d[ -]?){13,19}\b/iu;
+  return sensitive.test(clean) || extra.test(clean) || personal.test(clean);
 }
 
 function inspect(p) {
@@ -170,7 +176,59 @@ function explicitRule(raw) {
   if(!group) return;
   return {id:`learned-${group}-${scope||'project'}`,kind:'decision',text:s,group};
 }
-const learning=Symbol('explicit learning');
+const learning=Symbol('explicit learning'),review=Symbol('local review');
+// Only direct project statements. Never infer a choice from a file, assistant,
+// tool result, quote, or the model's compaction summary.
+function observation(raw) {
+  if(typeof raw!=='string' || raw.length>120 || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(raw)) return;
+  const s=raw.trim().normalize('NFC').toLowerCase();
+  const m=/^(?:(?:this project|our project|this repo) uses|(?:dự án này|repo này) (?:dùng|sử dụng)) ([a-z]+)(?: (?:for|cho) (ci|backend|frontend|windows|linux))?\.?$/.exec(s);
+  if(!m) return;
+  const rule=explicitRule(`always use ${m[1]}${m[2]?' for '+m[2]:''}`);
+  if(rule) return `${m[1]}:${m[2]||'project'}`;
+}
+function suggestion(code) {
+  if(typeof code!=='string') return;
+  const [tool,scope]=code.split(':');
+  const text=`This project uses ${tool}${scope==='project'?'':' for '+scope}.`;
+  if(code && observation(text)===code) return {code,text};
+}
+// One bounded queue per project/provider. Never included in search or recall.
+function suggestions(home,provider,action,items=[],writable) {
+  const access=require('./access.cjs');
+  check(access.validID(provider),'Invalid provider.');
+  const file=path.join(home,'suggest-'+hash(provider)+'.json');
+  function read() {
+    const stat=inspect(file);
+    if(!stat) return [];
+    check(stat.isFile() && stat.nlink===1 && stat.size<4096,'Invalid queue.');
+    const rows=JSON.parse(fs.readFileSync(file,'utf8'));
+    check(Array.isArray(rows) && rows.length<=8,'Invalid queue.');
+    return rows.filter(r=>suggestion(r.code) && Number.isSafeInteger(r.at) && r.at<=Date.now() && Date.now()-r.at<7*86400000);
+  }
+  if(action==='list') {
+    check(access(home).review,'Review locked.');
+    return read().map(r=>suggestion(r.code));
+  }
+  return module.exports.locked(home,()=>{
+    const rights=access(home,provider);
+    const rows=read();
+    if(action==='stage') {
+      check(rights.suggest && writable(),'Learning disabled.');
+      for(const code of items) {
+        if(rows.length<8 && suggestion(code) && !rows.some(r=>r.code===code)) rows.push({code,at:Date.now()});
+      }
+    } else {
+      check(action==='dismiss' && rights.review,'Review locked.');
+      const idx=rows.findIndex(r=>r.code===items[0]);
+      if(idx<0) return;
+      rows.splice(idx,1);
+    }
+    const tmp=path.join(home,randomUUID()+'.tmp');
+    fs.writeFileSync(tmp,JSON.stringify(rows),{flag:'wx',mode:0o600});
+    try {fs.renameSync(tmp,file);} finally {fs.rmSync(tmp,{force:true});}
+  });
+}
 function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
   archived = false, mode = 'brief', quarantine = false } = {}, directory = process.cwd(), hintsCache, automatic) {
   const cwd = fs.realpathSync(directory);
@@ -193,7 +251,8 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
   if (op === 'where' && automatic) return { project, home };
   const rights=require('./access.cjs')(home,automatic?.provider);
   const capturing=automatic?.intent===learning;
-  check(capturing ? rights.learn : automatic ? rights.auto : rights.manual, 'Project memory locked. Only the user can authorize access in a local terminal.');
+  const reviewing=automatic?.intent===review;
+  check(capturing ? rights.learn : reviewing ? rights.review : automatic ? rights.auto : rights.manual, 'Project memory locked. Check dashboard permissions.');
   if (op === 'where') return { project, home };
   const limit=mode==='hints' ? capacity(home) : undefined;
   function file(dir, name) {
@@ -301,7 +360,7 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
   const release = acquire(lock);
   try {
     const currentAccess=require('./access.cjs')(home,automatic?.provider);
-    check(capturing ? currentAccess.learn && automatic.writable() : currentAccess.manual,'Project memory locked.');
+    check(capturing ? currentAccess.learn && automatic.writable() : reviewing ? currentAccess.review : currentAccess.manual,'Project memory locked.');
     const src = op === 'restore' ? cold : live;
     check(!quarantine || (op === 'archive' && quarantine === true), 'Quarantine is archive-only.');
     let current;
@@ -361,6 +420,11 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
   }
 }
 module.exports = run;
+module.exports.isPrivate=isPrivate;
+module.exports.observation=observation;
+module.exports.choiceGroup=code=>Object.keys(choices).find(group=>choices[group].includes(code.split(':')[0]));
+module.exports.suggestions=suggestions;
+module.exports.review=(project,args)=>run({...args,root:'.'},project,undefined,{intent:review});
 module.exports.canLearn=raw=>!!explicitRule(raw);
 module.exports.learn=(directory,provider,raw,writable)=>{
   const rule=explicitRule(raw);

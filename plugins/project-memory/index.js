@@ -12,7 +12,7 @@ const ignored = new Set(('this that with from have using need help about want sh
   'tiep theo trien khai viec chay thu cac cong nhat hom qua sua cach tung default ong tui nha nay cho voi xem may cai mot nhu cua gium').split(' '));
 const skip = /(?:^|\s)(?:\/(?:memo-review|checkpoint|remember|recall)\b|use skill memo-)|(?:đừng|không)\s+(?:dùng|lưu|nhớ|đọc)\s+(?:bộ nhớ|ghi chú)|do not (?:use|save) memory/i;
 function optOut(text) {
-  if (/<\/?private\b/i.test(text)) return true;
+  if (notes.isPrivate(text)) return true;
   const normalized = text.normalize('NFC').toLowerCase().replace(/\s+/g,' ');
   if (skip.test(normalized)) return true;
   // Preserve the distinction between dùng (use) and đừng (don't) before accent folding.
@@ -71,6 +71,9 @@ export async function setup(ctx) {
   const {home} = notes.inProject(root,{op:'where'});
   let lastSweep = 0;
   const pending = new Map();
+  const observations = new Map();
+  const awaiting = new Map();
+  const controller = new AbortController();
   const hintsCache = new Map();
   const verified = new Map();
   const seen = new Map();
@@ -112,11 +115,15 @@ export async function setup(ctx) {
       const raw = e.prompt?.text?.trim();
       const mode = settings(home);
       if (mode==='off') hintsCache.clear();
-      if (stopped || !raw || mode==='off' || optOut(raw)) return;
+      if (stopped || !raw || mode==='off' || optOut(raw)) {
+        observations.delete(e.sessionID);
+        awaiting.delete(e.sessionID);
+        return;
+      }
       // Keep no copy of the prompt, including those from children or cancelled turns.
       for (const [id,s] of pending) if (s.expires<Date.now()) pending.delete(id);
-      const learn = mode==='auto' && notes.canLearn(raw) ? access.read(home)?.learn : undefined;
-      put(pending,e.sessionID,{messageID:e.messageID,digest:cache.hash(raw),learn,expires:Date.now()+600000});
+      const grants = mode==='auto' && (notes.canLearn(raw) || notes.observation(raw)) ? access.read(home) : undefined;
+      put(pending,e.sessionID,{messageID:e.messageID,digest:cache.hash(raw),learn:grants?.learn,suggest:grants?.suggest,expires:Date.now()+600000});
     } catch { warn('prompt'); }
   });
   await ctx.session.hook('context',async e=>{
@@ -135,6 +142,8 @@ export async function setup(ctx) {
       const provider=e.model?.providerID;
       if (!access(home,provider).auto || (state.provider && provider!==state.provider)) {
         pending.delete(e.sessionID);
+        observations.delete(e.sessionID);
+        awaiting.delete(e.sessionID);
         hintsCache.clear();
         return;
       }
@@ -150,19 +159,27 @@ export async function setup(ctx) {
       const parts = msg.content.filter(p=>p.type==='text' && typeof p.text==='string');
       const part = parts.find(p=>cache.hash(p.text.trim())===state.digest) || (byId && parts[0]);
       if (!part) return;
-      if (parts.some(p=>optOut(p.text))) { pending.delete(e.sessionID); return; }
+      if (parts.some(p=>optOut(p.text))) { pending.delete(e.sessionID); observations.delete(e.sessionID); awaiting.delete(e.sessionID); return; }
       if (!await allowed(e.sessionID) || pending.get(e.sessionID)!==state) return;
       const mode = settings(home);
       if (mode==='off') return;
       const rights=access(home,provider);
+      if (!rights.suggest || mode!=='auto' || observations.get(e.sessionID)?.provider!==provider) observations.delete(e.sessionID);
+      if (!rights.suggest || mode!=='auto' || awaiting.get(e.sessionID)?.provider!==provider) awaiting.delete(e.sessionID);
       if (!rights.auto || e.model?.providerID!==provider) return;
       if (!state.resolved) {
         const drafts=cache.store(root,provider);
         maintain(mode,drafts);
         const query = fold(part.text.trim().slice(0,500));
         state.save = !oneOff.test(query) && (remember.test(query) || directSave.test(part.text));
-        if (rights.learn && state.learn?.includes(provider) && mode==='auto' && byId && msg.content.length===1 &&
-            !part.synthetic && cache.hash(part.text.trim())===state.digest && !oneOff.test(query)) {
+        const direct=mode==='auto' && byId && msg.content.length===1 && !part.synthetic &&
+          cache.hash(part.text.trim())===state.digest && !oneOff.test(query);
+        if (direct && rights.suggest && state.suggest?.includes(provider) && notes.observation(part.text)) {
+          const ids=observations.get(e.sessionID)?.ids || new Map();
+          put(ids,msg.id,state.digest);
+          put(observations,e.sessionID,{provider,ids});
+        }
+        if (direct && rights.learn && state.learn?.includes(provider)) {
           try {
             const result=notes.learn(root,provider,part.text,()=>settings(home)==='auto');
             if (result) {
@@ -184,6 +201,58 @@ export async function setup(ctx) {
       }
     } catch { warn('context'); }
   });
+  await ctx.session.hook('compaction',async e=>{
+    awaiting.delete(e.sessionID);
+    const batch=observations.get(e.sessionID);
+    if (!batch) return;
+    observations.delete(e.sessionID);
+    try {
+      const provider=batch.provider;
+      if(e.model?.providerID!==provider || !access(home,provider).suggest ||
+          settings(home)!=='auto' || !await allowed(e.sessionID)) return;
+      const matched=new Map();
+      for(const m of e.messages) {
+        if(m.role!=='user' || !batch.ids.has(m.id) || m.content?.length!==1) continue;
+        const part=m.content[0];
+        if(part.type!=='text' || part.synthetic || optOut(part.text) || cache.hash(part.text.trim())!==batch.ids.get(m.id)) continue;
+        const code=notes.observation(part.text);
+        if(!code) continue;
+        if(!matched.has(code)) matched.set(code,new Set());
+        matched.get(code).add(m.id);
+      }
+      const groups=new Set(),ambiguous=new Set();
+      for (const code of matched.keys()) {
+        const group=notes.choiceGroup(code);
+        if(groups.has(group)) ambiguous.add(group);
+        groups.add(group);
+      }
+      const codes=[...matched].filter(([code,ids])=>ids.size>=2 && !ambiguous.has(notes.choiceGroup(code))).map(([code])=>code);
+      if(codes.length && !stopped) put(awaiting,e.sessionID,{provider,codes,expires:Date.now()+300000});
+    } catch { warn('suggestions'); }
+  });
+  // A speculative summary may never be applied. Only commit pending codes on
+  // the host's completion event. No summary, credentials or tool output read.
+  async function listen() {
+    const types=['session.compaction.ended','session.compaction.failed','session.deleted'];
+    for await(const event of ctx.event.subscribe({types,signal:controller.signal})) {
+      if(stopped) return;
+      const id=event.data?.sessionID;
+      if(!id || !types.includes(event.type)) continue;
+      const batch=awaiting.get(id);
+      awaiting.delete(id);
+      if(event.type==='session.deleted') {
+        observations.delete(id); pending.delete(id); verified.delete(id);
+        continue;
+      }
+      if(!batch || event.type!=='session.compaction.ended' || batch.expires<Date.now() ||
+          event.data.model?.providerID!==batch.provider || !event.location?.directory) continue;
+      try {
+        if(path.relative(root,fs.realpathSync(event.location.directory))!=='' ||
+            !access(home,batch.provider).suggest || settings(home)!=='auto' || !await allowed(id)) continue;
+        notes.suggestions(home,batch.provider,'stage',batch.codes,()=>!stopped && settings(home)==='auto');
+      } catch { warn('suggestions'); }
+    }
+  }
   await ctx.tool.hook('execute.after',async e=>{
     try {
       if (e.status!=='completed' || !Array.isArray(e.result?.metadata?.files)) return;
@@ -199,7 +268,8 @@ export async function setup(ctx) {
       }
     } catch { warn('draft'); }
   });
-  return ()=>{ stopped=true; pending.clear(); verified.clear(); seen.clear(); hintsCache.clear(); };
+  if(ctx.event?.subscribe) void listen().catch(()=>{if(!stopped) warn('events');});
+  return ()=>{ stopped=true; controller.abort(); pending.clear(); observations.clear(); awaiting.clear(); verified.clear(); seen.clear(); hintsCache.clear(); };
 }
 
 export default {id:'local-project-memory',setup};

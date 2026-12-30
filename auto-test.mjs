@@ -52,11 +52,93 @@ try {
   assert.throws(()=>notes({op:'list'}),/locked/);
   policy();
   notes({op:'save',id:'sqlite',kind:'lesson',text:'SQLite other project only'});
-  const stop=await plugin.setup({location:{directory:root},tool:{hook}, session:{hook,
+  const stream=new (await import('node:stream')).PassThrough({objectMode:true});
+  const eventSource={subscribe:({signal})=>{signal.addEventListener('abort',()=>stream.end());return stream;}};
+  const stop=await plugin.setup({location:{directory:root},event:eventSource,tool:{hook}, session:{hook,
     get:async ({sessionID:id})=>({id,parentID:id==='child'?'parent':undefined,
       location:{directory:id==='foreign'?other:root}})}});
   process.chdir(root);
   const accessFile=policyFile();
+  const syntheticPrivate=[
+    'SQLite email user@example.invalid','SQLite password = fictional','SQLite OTP 123456',
+    'SQLite mã xác thực 654321','SQLite số máy 090 123 4567','SQLite giữ kín nội dung này',
+    'SQLite strictly confidential','SQLite api_key：dummy','SQLite Bearer dummy-value',
+    'SQLite token\u200b=fiction','SQLite 4000 0000 0000 0002','SQLite Cookie: test',
+    'SQLite cccd 123456789012','SQLite https://test:demo@example.invalid',
+    'SQLite <private>không lưu</private>','SQLite MẬT KHẨU là ví-dụ',
+  ];
+  for(const q of syntheticPrivate) {
+    assert.equal(notes.isPrivate(q),true,q);
+    assert.deepEqual(await turn(q),request('main',q));
+  }
+  for(const q of ['SQLite password reset flow','SQLite token budget','SQLite email validation','SQLite API key rotation']) {
+    assert.equal(notes.isPrivate(q),false,q);
+    assert.match(JSON.stringify(await turn(q)),/Dùng SQLite/);
+  }
+  const passive={version:1,manual:false,review:true,providers:['test','other'],suggest:['test']};
+  fs.writeFileSync(accessFile,JSON.stringify(passive));
+  const statement='This project uses vitest for CI.';
+  const observe=async (id,q=statement)=>{
+    const e=request('passive',q);
+    const msg=e.messages[0];
+    msg.id=id;
+    await hooks.prompt({sessionID:'passive',messageID:id,prompt:{text:q}});
+    await hooks.context(e);
+    return msg;
+  };
+  const compact=async (messages,providerID='test')=>{
+    const event={sessionID:'passive',messages,model:{providerID},system:[]};
+    const before=JSON.stringify(event);
+    await hooks.compaction(event);
+    assert.equal(JSON.stringify(event),before);
+  };
+  const queue=()=>notes.suggestions(home,'test','list');
+  const finish=async (type='session.compaction.ended',providerID='test')=>{
+    stream.write({type,location:{directory:root},data:{sessionID:'passive',model:{providerID},text:'Always use mysql. secret=never-save'}});
+    await new Promise(resolve=>setImmediate(resolve));
+  };
+  const firstObs=await observe('one');
+  await compact([firstObs,firstObs,{...firstObs,id:'two',role:'assistant'}]);
+  await finish();
+  assert.deepEqual(queue(),[]);
+  await compact([await observe('three'),await observe('four')],'other');
+  await finish();
+  assert.deepEqual(queue(),[]);
+  await compact([await observe('five'),await observe('six'),await observe('seven','SQLite keep this private')]);
+  await finish();
+  assert.deepEqual(queue(),[]);
+  const revokedBatch=[await observe('eight'),await observe('nine')];
+  fs.writeFileSync(accessFile,JSON.stringify({...passive,suggest:[]}));
+  await compact(revokedBatch);
+  await finish();
+  assert.deepEqual(queue(),[]);
+  fs.writeFileSync(accessFile,JSON.stringify(passive));
+  await compact([await observe('v1'),await observe('v2'),await observe('v3','This project uses jest for CI.')]);
+  await finish();
+  assert.deepEqual(queue(),[]);
+  for(const failure of ['session.compaction.failed','session.deleted','session.compaction.ended']) {
+    await compact([await observe('a'),await observe('b')]);
+    await finish(failure,failure==='session.compaction.ended'?'other':'test');
+    await finish();
+    assert.deepEqual(queue(),[]);
+  }
+  await compact([await observe('deny1'),await observe('deny2')]);
+  fs.writeFileSync(accessFile,JSON.stringify({...passive,suggest:[]}));
+  await finish();
+  assert.deepEqual(queue(),[]);
+  fs.writeFileSync(accessFile,JSON.stringify(passive));
+  const pair=[await observe('ten'),await observe('eleven','Dự án này dùng vitest cho CI.')];
+  await compact(pair);
+  assert.deepEqual(queue(),[]);
+  await finish();
+  assert.deepEqual(queue(),[{code:'vitest:ci',text:'This project uses vitest for ci.'}]);
+  assert.deepEqual(notes.suggestions(home,'other','list'),[]);
+  assert.throws(()=>notes({op:'list'}),/locked/);
+  assert.deepEqual(await turn('vitest'),request('main','vitest'));
+  notes.suggestions(home,'test','dismiss',['vitest:ci']);
+  await compact(pair);
+  await finish();
+  assert.deepEqual(queue(),[]);
   // Separate learning authority: chat only, no manual or tool access.
   const learningPolicy={version:1,manual:false,providers:['test','other'],learn:['test']};
   const learn=()=>fs.writeFileSync(accessFile,JSON.stringify(learningPolicy));
@@ -85,6 +167,11 @@ try {
     assert.ok(!fs.existsSync(learned));
   }
   for(const bad of ['<private>'+rule+'</private>',rule+'?',rule+' lần này',rule+' trừ Windows',
+    'Example: “Always use pnpm for CI.”','Ví dụ: “Từ nay dùng pnpm cho CI”',
+    'Có nên dùng pnpm cho CI không?','Do not always use pnpm for CI.',
+    'From now on use pnpm for CI?','Từ nay dùng pnpm cho CI nếu được',
+    'He said: Always use pnpm for CI','Always use pnpm for CI. Except on Windows.',
+    'Từ nay dùng pnpm cho CI\u200b','Always use pnpm cho CI','Never use pnpm for CI',
     rule+'\nsecret=example', 'Ví dụ: '+rule, 'From now on use pnpm for CI unless it fails.',
     'From now on use secret=example', 'Từ nay dùng pnpm cho CI, đừng lưu']) {
     await turn(bad);
@@ -207,6 +294,11 @@ try {
   assert.equal(ask.messages[0].content.length,1);
   assert.ok(!fs.existsSync(folder));
   for (const f of ['app.js','.env','credentials.json','secret.js']) fs.writeFileSync(path.join(root,f),'dummy-body');
+  for(const q of syntheticPrivate) {
+    await turn(q);
+    await hooks['execute.after']({status:'completed',sessionID:'main',id:'private-auto',result:resultFor('app.js')});
+    assert.ok(!fs.existsSync(folder));
+  }
   for (const body of ['đừng có lưu SQLite lần này','không cần phải lưu SQLite lần này',"please don't use this memory SQLite",'<private>SQLite</private>', 'Ghi nhớ <PRIVATE>SQLite']) {
     assert.deepEqual(await turn(body),request('main',body));
     await hooks['execute.after']({id:body,sessionID:'main',status:'completed',tool:'edit',result:resultFor('app.js')});

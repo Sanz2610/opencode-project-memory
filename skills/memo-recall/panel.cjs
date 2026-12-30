@@ -66,6 +66,13 @@ function dispatch(request) {
     return status();
   }
   const call=args=>notes.review(project,args);
+  if(action==='approveDraft') {
+    const draft=call({op:'get',id});
+    if(archived || !id.startsWith('learned-') || draft.confirmed || draft.needsReview ||
+       draft.rev!==rev || draft.text!==request.preview) throw Error('revision mismatch');
+    call({op:'confirm',id,rev});
+    return {...status(),list:call({op:'list',page}),archived:false,page};
+  }
   if (action==='get') return {...status(),note:call({op:'get',id,archived}),archived,page};
   if (action==='save') {
     call({op:'save',id,rev,kind:request.kind,text:request.text,suggestionCode:request.code});

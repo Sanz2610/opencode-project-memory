@@ -21,6 +21,8 @@ The last case shows that pending status alone did not guarantee promotion in thi
 
 ## Local experiment
 
+For a new, eligible tool choice, **Browse notes → Approve rule** displays the complete normalized decision and its sharing scope before one explicit approval. The old detail flow remains available. Only pending, valid, non-conflicting learned rules get the shortcut. The helper verifies the displayed text and revision, then checks permissions, revision and related active notes under the write lock. Paused rules require the full detail flow. There is no bulk or automatic approval. This reduces the simulated dashboard path from four clicks to two; an actual Desktop usability test is still needed.
+
 Run `node isolation-test.cjs` first. The Node suites share `test-profile.cjs`, which creates a unique temporary profile and verifies its ownership marker before recursive cleanup. Worker processes validate the inherited profile. Installation targets in test mode must stay below the owned root. Ad hoc probes go through `node test-profile.cjs` on stdin. The child receives an allowlisted environment and Node filesystem permissions for the source tree (read) and the temporary profile (read/write). This does not isolate arbitrary scripts launched outside the helper. See [testing instructions](AGENTS.md).
 
 `node auto-test.mjs` exercises the hooks in a temporary profile. `node panel-test.cjs` tests settings and revocation against the locally installed helper in a disposable profile.
@@ -46,6 +48,17 @@ Supported corrections pause both explicit and suggestion-derived choices. Each n
 For additional burst checks, run the standalone test with `--burst-cancel`, `--burst-exception`, `--burst-private` and `--burst-conflict` separately. Each asserts that the first context actually includes all three prompts. A separate cancellation or unsupported qualifier discards the whole batch. Two incompatible explicit instructions leave a paused draft. Tests also cover eight versus nine queued messages, grants changing before context and corrections followed by a new session.
 
 ## Small provider and cost probes
+
+The relay trial was repeated with the initial rule entered through the standalone CLI and the installed Desktop helper launched as a separate Node process. The four CLI outputs remained `UNKNOWN`, `pnpm`, `UNKNOWN`, `UNKNOWN`. An initial generation request returned HTTP 404; a retry succeeded. The helper rejected changed previews, duplicate approvals and shortcuts for conflicting rules. The Desktop UI itself was exercised separately with simulated callbacks. No live Desktop profile was modified.
+
+For longer sessions, run `node host-test.cjs <path-to-opencode.exe> --long-session <path-to-js-tiktoken>` and repeat with `--dense-session`. The optional tokenizer was `js-tiktoken` 1.0.21 with `o200k_base`. The standalone host used fixed loopback replies. The test counts the difference between the serialized user text with and without the attached hint, excluding system prompts, other roles, request framing and auxiliary calls.
+
+| 100-turn session | Turns with hints | Prior hints in outgoing user history | Estimated extra input tokens |
+| --- | ---: | ---: | ---: |
+| Two relevant questions per five turns, one approved choice | 40 | 0 | 2,520 |
+| Every turn asks about two approved choices | 100 | 0 | 9,400 |
+
+Both sessions produced 101 HTTP calls, including one outside the matched turns. The extra cost in these fixtures grew with relevant requests. A later request did not carry the earlier injected text, so suppressing repeated hints could remove useful context. These runs did not measure tool continuations, cache billing, output tokens, or information repeated by a real model in its own replies.
 
 The optional `--provider-relay <port>` mode tested a two-way path with OpenCode CLI 2.7.0. A loopback test driver waited for each of four fixture requests, checked the full synthetic user text, sent it to Deploy DeepSeek V4.1 Flash through OpenCode's stateless generation API, and returned the reply to the waiting CLI session. The CLI printed `UNKNOWN`, `pnpm`, `UNKNOWN`, `UNKNOWN` in order. No model key is passed to the CLI. The adapter only accepts `pnpm` or `UNKNOWN`. Title and auxiliary calls use fixed responses. Only run this mode with an authorized driver on a trusted local machine. It has no built-in external provider integration. The CLI uses provider ID `fixture`; the trial does not exercise native Desktop provider selection, session grants for Deploy, or a production agent loop. Normal tests never call a paid model.
 

@@ -18,6 +18,14 @@ const port=relay?Number(process.argv[4]):0;
 if(relay) assert.ok(Number.isInteger(port) && port>=1024 && port<=65535);
 const query='Which package manager for CI? Reply with the known project choice only, or UNKNOWN if unspecified.';
 const prompts=[];
+const dense=process.argv[3]==='--dense-session';
+const long=dense || process.argv[3]==='--long-session';
+const turns=long?Array.from({length:100},(_,i)=>(dense?'Check pnpm and vitest for CI.':[
+  'Which package manager for CI?', 'Dùng trình quản lý gói nào cho CI?',
+  'Which package manager on Linux?', 'Review the README.', 'Fix unrelated styles.'
+][i%5])+` [${i+1}]`):[];
+const samples=[];
+const tokenizer=long && process.argv[4]?require(path.resolve(process.argv[4])).getEncoding('o200k_base'):null;
 const profile=require('./test-profile.cjs'),tmp=profile.create();
 const root=path.join(tmp,'work'),dest=path.join(tmp,'.config/opencode');
 fs.mkdirSync(root);
@@ -35,7 +43,11 @@ fs.writeFileSync(plugin,fs.readFileSync(plugin,'utf8').replace('if(ctx.event?.su
     if(${burst} && name==='prompt' && e.prompt.text.startsWith('Từ nay')) void (async()=>{
       for(const text of ${JSON.stringify(queued||[])}) await ctx.session.prompt({sessionID:e.sessionID,text});
     })().catch(()=>trace('queue failed'));
-    if(!${burst||probe} && name==='context') void (async()=>{
+    if(${long} && name==='context') {
+      const text=${JSON.stringify(turns)}[++step];
+      if(text) void ctx.session.prompt({sessionID:e.sessionID,text}).catch(()=>trace('queue failed'));
+    }
+    if(!${burst||probe||long} && name==='context') void (async()=>{
       const sessionID=e.sessionID;
       const text=['This project uses Vitest for CI.', 'Dự án này dùng vitest cho CI.'][step++];
       if(text) return ctx.session.prompt({sessionID,text});
@@ -61,6 +73,18 @@ const server=http.createServer(async(req,res)=>{
     exchange.reply.resolve(answer);res.end('ok');return;
   }
   let input='';for await(const c of req)input+=c;calls++;
+  if(long) {
+    const texts=JSON.parse(input).messages.filter(m=>m.role==='user').map(m=>
+      Array.isArray(m.content)?m.content.map(p=>p.text).join(''):String(m.content));
+    const last=texts.at(-1)||'';
+    const index=turns.findIndex(t=>last.endsWith(t));
+    if(index>=0) {
+      const plain=turns[index],hint=last.slice(0,-plain.length);
+      samples.push({index,hit:hint.includes('[local-project-memory/v1]'),second:hint.includes('learned-test-runner-ci'),
+        history:texts.slice(0,-1).filter(t=>t.includes('[local-project-memory/v1]')).length,
+        delta:tokenizer?tokenizer.encode(last).length-tokenizer.encode(plain).length:0});
+    }
+  }
   let answer;
   if(probe) {
     const user=JSON.parse(input).messages.findLast(m=>m.role==='user');
@@ -88,12 +112,51 @@ const server=http.createServer(async(req,res)=>{
 server.listen(port,'127.0.0.1',async()=>{
   try {
     fs.writeFileSync(path.join(dest,'opencode.json'),JSON.stringify({model:'fixture/demo',providers:{fixture:{env:['FIXTURE_KEY'],package:'@opencode/ai/providers/openai-compatible',settings:{baseURL:`http://127.0.0.1:${server.address().port}/v1`},models:{demo:{modelID:'demo'}}}}}));
-    const run=(text)=>new Promise((resolve,reject)=>{const child=cp.execFile(exe,['run','--standalone','-m','fixture/demo',text],{cwd:root,env,timeout:45000},(e,o,s)=>{if(e)console.log(s.slice(-350));if(relay && text===query)answers.push(o.trim());e?reject(e):resolve()});child.stdin.end()});
-    if(probe) {
+    const run=(text)=>new Promise((resolve,reject)=>{const child=cp.execFile(exe,['run','--standalone','-m','fixture/demo',text],{cwd:root,env,timeout:long?150000:45000},(e,o,s)=>{if(e)console.log(s.slice(-350));if(relay && text===query)answers.push(o.trim());e?reject(e):resolve()});child.stdin.end()});
+    if(long) {
       const id='learned-package-manager-ci';
       notes.learn(root,'fixture','Từ nay dùng pnpm cho CI',()=>true);
+      notes.review(root,{op:'confirm',id,rev:notes.review(root,{op:'get',id}).rev});
+      if(dense) {
+        const runner='learned-test-runner-ci';
+        notes.learn(root,'fixture','Always use vitest for CI',()=>true);
+        notes.review(root,{op:'confirm',id:runner,rev:notes.review(root,{op:'get',id:runner}).rev});
+      }
+      await run(turns[0]);
+      const count=samples.length,hits=samples.filter(s=>s.hit).length;
+      const historical=samples.reduce((n,s)=>n+s.history,0);
+      const delta=tokenizer?samples.reduce((n,s)=>n+s.delta,0):null;
+      console.log({count,hits,historical,delta,calls});
+      assert.equal(count,turns.length);
+      assert.ok(samples.every((s,i)=>s.index===i && s.hit===(dense || i%5<2) && s.second===dense));
+      assert.equal(historical,0);
+      return;
+    }
+    if(probe) {
+      const id='learned-package-manager-ci';
+      const helper=path.join(dest,'skills/memo-recall/panel.cjs');
+      const panel=(action,args={})=>{
+        const input=JSON.stringify({directory:root,project:fs.realpathSync(root),action,...args});
+        const result=JSON.parse(cp.execFileSync(process.execPath,['-e','require(process.argv[1]).main()',helper],{env,cwd:tmp,input,encoding:'utf8'}));
+        if(result.error) throw Error(result.error);
+        return result;
+      };
+      await run('Từ nay dùng pnpm cho CI');
       const read=()=>notes.review(root,{op:'get',id});
-      const approve=()=>notes.review(root,{op:'confirm',id,rev:read().rev});
+      const approve=()=>{
+        const draft=panel('list').list.notes.find(n=>n.id===id);
+        assert.ok(draft && !draft.confirmed);
+        if(draft.needsReview) {
+          assert.equal(draft.preview,undefined);
+          assert.throws(()=>panel('approveDraft',draft),/Changed elsewhere/);
+          panel('confirm',draft);
+        } else {
+          assert.equal(draft.preview,'từ nay dùng pnpm cho ci');
+          assert.throws(()=>panel('approveDraft',{...draft,preview:'wrong choice'}),/Changed elsewhere/);
+          panel('approveDraft',draft);
+          assert.throws(()=>panel('approveDraft',draft),/Changed elsewhere/);
+        }
+      };
       await run(query);
       approve();await run(query);
       await run('CI đã chuyển từ pnpm sang Yarn rồi ông.');

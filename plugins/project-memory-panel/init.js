@@ -193,10 +193,19 @@ module.exports = plugin.defineWindow((ctx) => {
           pages.push(row(nav), title(archived ? list.total + " archived" : list.total + " / " + data.capacity + " active"))
           if (!list.total) pages.push(sub(archived ? "No archived notes." : "Choose New note to save your first project rule."))
           if (list.skipped) pages.push(sub("Unreadable notes on this page: " + list.skipped))
-          for (const n of list.notes) pages.push(ui.col({ gap: 3 }, [
+          for (const n of list.notes) {
+            if (!archived && n.preview) {
+              pages.push(card([title(n.id + " · pending"),ui.text(n.preview,{wrap:true}),
+                sub("Approve for automatic recall by all trusted providers in this project."),
+                row([button(n.id, () => run("get", {id:n.id,archived,page}), "outline"),
+                  button("Approve rule", () => run("approveDraft", {id:n.id,rev:n.rev,preview:n.preview,page}))])]))
+              continue
+            }
+            pages.push(ui.col({ gap: 3 }, [
             row([button(n.id, () => run("get", { id: n.id, archived, page }), "outline")]),
             sub(n.kind + " · " + n.date + (n.confirmed ? " · confirmed" : n.needsReview ? " · conflict" : n.id.startsWith("learned-") ? " · pending" : "")),
           ]))
+          }
           const steps = []
           if (page > 1) steps.push(button("Previous", () => run("list", { archived, page: page - 1 })))
           if (page * 8 < list.total) steps.push(button("Next", () => run("list", { archived, page: page + 1 })))

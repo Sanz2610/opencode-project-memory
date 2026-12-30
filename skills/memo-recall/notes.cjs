@@ -354,8 +354,9 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1, s
   function names(dir) {
     return inspect(dir) ? fs.readdirSync(dir).filter(n => n.endsWith('.md')).sort() : [];
   }
-  function related(group) {
+  function related(group,exclude) {
     for(const name of names(home)) {
+      if(name===exclude+'.md') continue;
       let other;
       try { other=read(home,name.slice(0,-3)); } catch { return 'unreadable note'; }
       if(other.kind==='checkpoint') continue;
@@ -414,6 +415,10 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1, s
       }
       const { text: body, ...meta } = note;
       if (op === 'list') {
+        if(reviewing && !archived && !note.confirmed && !note.needsReview && note.kind==='decision' && note.id.startsWith('learned-')) {
+          const rule=explicitRule(body);
+          if(rule?.id===note.id && !related(rule.group,note.id)) meta.preview=body;
+        }
         rows.push(meta);
         continue;
       }
@@ -495,6 +500,10 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1, s
       ({kind,text}=current);
     }
     if (op==='restore') ({kind,text}=current);
+    if(op==='confirm' && reviewing && id.startsWith('learned-') && !current.confirmed) {
+      const rule=explicitRule(text);
+      check(rule && !related(rule.group,id),'Possible conflict. Review existing notes first.');
+    }
     if(op!=='archive' && id.startsWith('learned-')) {
       check(kind==='decision' && explicitRule(text)?.id===id,'Learned scope changed. Archive this note and create a new one.');
     }

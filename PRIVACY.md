@@ -1,6 +1,6 @@
 # Privacy and data flow
 
-This describes **v1.5.0**. Local storage does not guarantee local inference. When you use a hosted model, assume it can receive recalled information.
+This describes **v1.5.1**. Local storage does not guarantee local inference. When you use a hosted model, assume it can receive recalled information.
 
 | Path | Data that may reach the model |
 | --- | --- |
@@ -17,7 +17,7 @@ The plugin does not run a separate background model or send its own analytics. I
 
 The [local authorization command](README.md#authorize-a-project-user-action) and [Desktop dashboard](README.md#desktop-dashboard-experimental) write `access.json` inside the current folder's Markdown store, outside the repository. Missing, invalid or unreadable policies deny access. The installer does not create grants. The policy remains after uninstall.
 
-The panel reads settings on demand and requires manual permission to browse or change notes. Its command and panel use the local Desktop server only. Data can remain visible until refreshed or closed. Close the panel after use. Revocation does not redact past outputs or stop operations already in flight.
+Opening the panel reads local settings. With manual access enabled, it counts active Markdown files without loading their bodies. Browsing or changing notes requires manual permission. Its command and panel use the local Desktop server only. Data can remain visible until refreshed or closed. Close the panel after use. Revocation does not redact past outputs or stop operations already in flight.
 
 Provider-specific draft filenames prevent automatic reuse across provider IDs. Reauthorizing the same ID can make an unexpired draft available again. Notes and saved checkpoints are shared within the folder. A different model or endpoint under a trusted ID inherits the same automatic grant.
 

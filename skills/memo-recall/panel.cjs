@@ -16,7 +16,8 @@ function dispatch(request) {
   const flag=name=>dirs.some(dir=>fs.existsSync(path.join(dir,name)));
   function status() {
     const policy=access.read(home)??null;
-    return {project,policy,capacity:notes.capacity(home),
+    const count=policy?.manual ? fs.readdirSync(home).filter(name=>name.endsWith('.md')).length : undefined;
+    return {project,policy,count,capacity:notes.capacity(home),
       invalid:!policy && fs.existsSync(path.join(home,'access.json')),
       mode:flag('memo.off')?'off':flag('memo.readonly')?'read-only':'normal'};
   }

@@ -86,11 +86,13 @@ module.exports = plugin.defineWindow((ctx) => {
     id: "memory", title: "Project Memory", description: "Local access, storage and notes",
     mobile: { title: "Project Memory", kind: "menu", order: 90 },
     onFocus: props => {
-      if (state.busy || !state.data) return
       const route = current()
-      if (route) route.key = JSON.stringify([props.sessionId, route.directory, route.provider])
-      if (route && state.key === route.key && state.edit) send(route, "resume", {})
-      else reset()
+      if (!route || !props.directory || props.directory !== route.directory) { reset(); return }
+      route.key = JSON.stringify([props.sessionId, route.directory, route.provider])
+      if (state.busy && state.key === route.key) return
+      if (state.key === route.key && state.edit) send(route, "resume", {})
+      else if (props.restored) reset()
+      else send(route, "status", {})
     },
     onClose: reset,
     render(view, props) {
@@ -119,8 +121,8 @@ module.exports = plugin.defineWindow((ctx) => {
           changed.Fire()
         }
         const pages = [title("Project Memory"), sub(data ? data.project : route.directory)]
-        const refresh = button(data || s.error ? "Refresh" : "Load settings", () => run("status"), "primary")
-        if (s.busy) pages.push(sub("Reading local settings…"))
+        const refresh = button(data || s.error ? "Refresh" : "Load settings", () => run("status"), data ? "ghost" : "primary")
+        if (s.busy) pages.push(sub("Working locally…"))
         else if (!data) {
           pages.push(sub(s.error || "Check permissions and storage for this folder. No model request."), row([refresh]))
         } else if (s.pending) {
@@ -169,14 +171,15 @@ module.exports = plugin.defineWindow((ctx) => {
           const list = data.list
           const archived = data.archived
           const page = data.page
-          const nav = [button("Settings", () => run("status")),
-            button(archived ? "Active" : "Archive", () => run("list", { archived: !archived }))]
+          const nav = [button("Dashboard", () => run("status")),
+            button(archived ? "Active" : "Archived", () => run("list", { archived: !archived }))]
           if (!archived) nav.push(button("New note", () => { s.edit = { kind: "decision" }; changed.Fire() }, "primary"))
           pages.push(row(nav), title(archived ? list.total + " archived" : list.total + " / " + data.capacity + " active"))
+          if (!list.total) pages.push(sub(archived ? "No archived notes." : "Choose New note to save your first project rule."))
           if (list.skipped) pages.push(sub("Unreadable notes on this page: " + list.skipped))
-          for (const n of list.notes) pages.push(card([
+          for (const n of list.notes) pages.push(ui.col({ gap: 3 }, [
+            row([button(n.id, () => run("get", { id: n.id, archived, page }), "outline")]),
             sub(n.kind + " · " + n.date + (n.confirmed ? " · confirmed" : "")),
-            button(n.id, () => run("get", { id: n.id, archived, page }), "outline"),
           ]))
           const steps = []
           if (page > 1) steps.push(button("Previous", () => run("list", { archived, page: page - 1 })))
@@ -187,26 +190,44 @@ module.exports = plugin.defineWindow((ctx) => {
           const providers = policy.providers
           const provider = route.provider
           const trusted = providers.includes(provider)
-          pages.push(row([refresh, button("Lock all", () => ask("Revoke automatic and manual access? Notes stay on disk.", "lock"), "outline")]))
-          if (data.invalid) pages.push(sub("Invalid policy. Use Lock all to reset it."))
-          if (data.mode !== "normal") pages.push(sub("Automation override: " + data.mode + ". File flags still apply."))
-          const auto = [title("Automatic recall"), sub("Current provider: " + (provider || "unknown"))]
-          if (provider && !trusted && !data.invalid) auto.push(row([button("Trust current provider", () =>
-            ask("Allow " + provider + " to receive relevant project notes and track edited paths? Verify the endpoint first.", "trust", { provider }), "primary")]))
-          if (!providers.length) auto.push(sub("Locked · no trusted providers"))
-          for (const id of providers) auto.push(row([button("Remove " + id, () => ask("Remove " + id + " from automatic access?", "remove", { provider: id }))]))
+          const enabled = trusted && data.mode !== "off"
+          const auto = [title("Automatic recall · " + (enabled ? "On" : "Off")),
+            sub(provider ? "Provider: " + provider : "Choose a model to identify the provider.")]
+          if (data.invalid) auto.push(sub("Invalid permissions. Use Lock all to reset."))
+          else if (data.mode === "off") auto.push(sub("Disabled by memo.off. Provider permissions are unchanged."))
+          else if (provider && !trusted) auto.push(row([button("Trust current provider", () =>
+            ask("Allow " + provider + " to receive relevant notes and recent file paths for this folder? Check its endpoint first.", "trust", { provider }), "primary")]))
+          else if (enabled) auto.push(sub(data.mode === "read-only" ? "Read-only · no new edit drafts." : "Relevant notes and recent file paths may be shared."))
           pages.push(card(auto))
-          const manual = [title("Manual access · " + (policy.manual ? "on" : "off")),
-            sub("Skills and CLI can read and change notes under any provider. The automatic allowlist does not apply.")]
-          if (!data.invalid) manual.push(row([button(policy.manual ? "Disable" : "Enable manual access", () =>
-            ask(policy.manual ? "Disable manual tools and note browsing?" : "Allow manual reads and writes under ALL providers for this folder?", "manual"))]))
-          if (policy.manual) manual.push(row([button("Browse notes", () => run("list"), "primary")]))
-          pages.push(card(manual), card([title("Storage"), sub("Active notes · lowering the limit keeps existing notes."),
-            row([40,100,200].map(count => button(String(count), () => {
-              if (count !== data.capacity) ask("Set capacity to " + count + " active notes?", "resize", { count })
-            }, count === data.capacity ? "primary" : "outline"))),
-            sub("Automatic context: up to 800 JSON characters · No background AI"),
+          const notes = [title(policy.manual ? "Notes · " + data.count + " / " + data.capacity : "Notes · limit " + data.capacity),
+            sub(policy.manual ? "Manual access on · all providers" : "Manual access off · manage in Settings")]
+          if (policy.manual && data.count >= data.capacity) notes.push(sub("At capacity. Archive a note or raise the limit in Settings."))
+          if (policy.manual) notes.push(row([
+            button("Browse notes", () => run("list"), "primary"),
+            button("New note", () => { s.error = null; s.edit = { kind: "decision" }; changed.Fire() }),
           ]))
+          pages.push(card(notes))
+          const controls = [button(s.details ? "Hide settings" : "Settings", () => { s.details = !s.details; changed.Fire() }), refresh]
+          if (data.invalid || policy.manual || providers.length) controls.push(button("Lock all", () =>
+            ask("Revoke automatic and manual access? Notes stay on disk.", "lock"), "outline"))
+          pages.push(row(controls))
+          if (s.details) {
+            if (providers.length) {
+              const grants = [title("Trusted providers")]
+              for (const id of providers) grants.push(row([button("Remove " + id, () => ask("Remove " + id + " from automatic access?", "remove", { provider: id }))]))
+              pages.push(card(grants))
+            }
+            if (!data.invalid) pages.push(card([title("Manual access"),
+              sub("Enables note browsing, skills and CLI reads and writes under every provider."),
+              row([button(policy.manual ? "Disable manual access" : "Enable manual access", () =>
+                ask(policy.manual ? "Disable manual tools and note browsing?" : "Allow manual reads and writes under ALL providers for this folder?", "manual"))]),
+            ]))
+            pages.push(card([title("Note limit"), sub("Lowering the limit keeps existing notes."),
+              row([40,100,200].map(count => button(String(count), () => {
+                if (count !== data.capacity) ask("Set capacity to " + count + " active notes?", "resize", { count })
+              }, count === data.capacity ? "primary" : "outline"))),
+            ]))
+          }
         }
         return ui.col({ w: "full", h: "full", scrollY: true, gap: 12, pad: 14 }, pages)
       })

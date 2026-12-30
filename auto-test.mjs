@@ -65,6 +65,8 @@ try {
     'SQLite strictly confidential','SQLite api_key：dummy','SQLite Bearer dummy-value',
     'SQLite token\u200b=fiction','SQLite 4000 0000 0000 0002','SQLite Cookie: test',
     'SQLite cccd 123456789012','SQLite https://test:demo@example.invalid',
+    'SQLite mã xác thực: 12 34 56','SQLite lien he toi 012 345 6789',
+    'SQLite never share this','SQLite token is fakevalue',
     'SQLite <private>không lưu</private>','SQLite MẬT KHẨU là ví-dụ',
   ];
   for(const q of syntheticPrivate) {

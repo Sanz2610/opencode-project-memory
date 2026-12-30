@@ -106,8 +106,11 @@ function isPrivate(value) {
   // Backstop only. Do not pass sensitive material to the tool in the first place.
   const sensitive = /-----BEGIN .*PRIVATE KEY|(?:password|passwd|pwd|secret|token|api[-_ ]?key|mật khẩu|authorization)["']?\s*[:=]|bearer\s+\S+|(?:sk-|gh[pousr]_|github_pat_|AKIA|xox[baprs]-)[\w-]{8,}|eyJ[\w-]+\.[\w-]+\.|[^\s@]@[^\s@]+\.[^\s@]+|:\/\/[^/\s]+:[^/\s]+@/i;
   const extra = /(?:password|passwd|mật khẩu|api[-_ ]?key|secret|access[-_ ]?token)\s+(?:is|là)\s+\S|basic\s+[\w+/]{12,}={0,2}|[?&](?:sig|signature|x-amz-signature)=|https?:\/\/(?:[^/\s]+\.(?:internal|corp|local)|localhost|127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)|(?:cccd|cmnd|căn cước)\D{0,10}\d(?:[ .-]?\d){8,11}\b|(?<!\d)(?:0|\+?84)[35789](?:[ .-]?\d){8}(?!\d)/iu;
-  const personal=/<\/?private\b|(?:riêng tư|giữ kín|đừng chia sẻ|bảo mật nội bộ|keep (?:this )?private|strictly confidential|off the record)|\b(?:otp|pin|passcode|verification code|mã xác thực|mã otp)\D{0,12}\d{4,8}\b|(?:password|passwd|mật khẩu|api[-_ ]?key|access[_ -]?token|secret|authorization|cookie|session[_ -]?id)\s*(?:[:=]|\bis\b|là)\s*\S|\b(?:\d[ -]?){13,19}\b/iu;
-  return sensitive.test(clean) || extra.test(clean) || personal.test(clean);
+  const personal=/\b(?:rieng tu|giu kin|dung chia se|bao mat noi bo|keep (?:this )?private|strictly confidential|off the record|(?:never|do not|don't) share this)\b/;
+  const grouped=/\b(?:otp|pin|passcode|verification code|ma xac thuc|ma otp)\D{0,12}\d(?:[ -]?\d){3,7}\b|\b(?:lien he|phone|tel|so dien thoai|sdt)\D{0,12}\+?\d(?:[ .-]?\d){8,14}\b/;
+  const fields=/<\/?private\b|(?:password|passwd|mat khau|api[-_ ]?key|(?:access[_ -]?)?token|secret|authorization|cookie|session[_ -]?id)\s*(?:[:=]|\bis\b|la\b)\s*\S|\b\d(?:[ -]?\d){12,18}\b/;
+  const plain=fold(clean);
+  return sensitive.test(clean) || extra.test(clean) || personal.test(plain) || grouped.test(plain) || fields.test(plain);
 }
 
 function inspect(p) {

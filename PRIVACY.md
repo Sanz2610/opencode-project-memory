@@ -1,6 +1,6 @@
 # Privacy and data flow
 
-This describes the **learning research branch**. Local storage does not guarantee local inference. When you use a hosted model, assume it can receive recalled information.
+This describes **v1.6.0**. Local storage does not guarantee local inference. When you use a hosted model, assume it can receive recalled information.
 
 | Path | Data that may reach the model |
 | --- | --- |
@@ -15,7 +15,7 @@ The plugin does not run a separate background model or send its own analytics. I
 
 ## Project grants
 
-Beta 2 can send an authorized automatic recall provider a short status notice indicating that a related choice is pending or paused, or that a draft was created. The notice omits the stored content, tool names and IDs. A local hold file can also contain the proposed tool code and a fingerprint of the previous note revision. Accepting a proposal replaces the original note. Activity in other tools, including independent history searches, is outside this plugin's control.
+The plugin can send an authorized automatic recall provider a short status notice indicating that a related choice is pending or paused, or that a draft was created. The notice omits the stored content, tool names and IDs. A local hold file can also contain the proposed tool code and a fingerprint of the previous note revision. Accepting a proposal replaces the original note. Activity in other tools, including independent history searches, is outside this plugin's control.
 
 The [local authorization command](README.md#authorize-a-project-user-action) and [Desktop dashboard](README.md#desktop-dashboard-experimental) write `access.json` inside the current folder's Markdown store, outside the repository. Missing, invalid or unreadable policies deny access. The installer does not create grants. The policy remains after uninstall.
 

@@ -6,7 +6,7 @@
 
 Use the [Desktop dashboard](README.md#desktop-dashboard-experimental) or [local terminal](README.md#authorize-a-project-user-action) for project authorization. A provider grant covers automatic hints and drafts. Saving durable notes via skills also requires manual permission.
 
-The experimental plugin uses four hooks and makes no separate model requests.
+The plugin uses four hooks and makes no separate model requests.
 
 1. **`prompt`** keeps a message ID and a hash in memory. The plugin skips recognized opt-outs and manual memory commands.
 2. **`context`** checks the active user message against that ID, falling back to the hash if an ID is missing. It checks the session directory and excludes child sessions. Relevant notes are marked as untrusted historical data and added to the outgoing request. The saved chat stays unchanged.
@@ -15,7 +15,7 @@ The experimental plugin uses four hooks and makes no separate model requests.
 
 The request can include up to two notes or a checkpoint and an edit draft. The budget is 800 UTF-16 code units of JSON after escaping, plus a short label. OpenCode may send the same context again during later tool steps. Included notes and paths may be processed by your model provider and count toward token usage.
 
-When a message suggests a lasting project rule, the plugin reminds the current agent to use `memo-save`. The agent decides whether the request is explicit enough. Ask for the saved note ID if the decision matters. The plugin does not train a model or turn past responses into permanent rules.
+With learning enabled, supported whole-message tool choices become pending decisions. Review them in **Browse notes**. For other lasting rules, the plugin may remind the agent to use `memo-save` when manual access is enabled. The plugin does not train a model or turn past responses into permanent rules.
 
 ## Which project and session?
 

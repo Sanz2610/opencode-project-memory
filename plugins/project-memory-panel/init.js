@@ -120,7 +120,7 @@ module.exports = plugin.defineWindow((ctx) => {
           s.pending = { text, action, args }
           changed.Fire()
         }
-        const pages = [title("Project Memory · 1.6 Beta 2"), sub(data ? data.project : route.directory)]
+        const pages = [title("Project Memory · 1.6.0"), sub(data ? data.project : route.directory)]
         const refresh = button(data || s.error ? "Refresh" : "Load settings", () => run("status"), data ? "ghost" : "primary")
         if (s.busy) pages.push(sub("Working locally…"))
         else if (!data) {

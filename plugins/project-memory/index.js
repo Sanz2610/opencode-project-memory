@@ -66,8 +66,9 @@ function lookup(root, drafts, query, session, hintsCache, warn, provider,state) 
       .filter(w=>!ignored.has(w) && w.length <= 30);
     if (!words.length) return;
     const installation=/\b(?:cai(?: dat)?|install(?:ing)?) (?:cac |the |project )?(?:deps|dependencies|goi phu thuoc|thu vien phu thuoc)\b/.test(topic);
-    const otherStack=/\b(?:python|pip3?|poetry|uv|requirements|pyproject|rust|cargo|go|golang|java|gradle|maven|php|composer|ruby|bundler|dotnet|nuget|apt|apk|brew|yum|system|he thong|os|deno|conda)\b/.test(topic);
-    const installCI=installation && !otherStack && words.includes('ci') && query.length<500 &&
+    const otherStack=/\b(?:python[23]?|pip[23]?|poetry|uv|requirements|pyproject|rust|cargo|go|golang|java|gradle|maven|php|composer|ruby|bundler|dotnet|nuget|apt|apk|brew|yum|system|he thong|os|deno|conda|swift|cocoapods|flutter|dart|elixir|mix|mvn|gem|dnf)\b/.test(topic);
+    if(otherStack && (installation || /\bpackage manager\b/.test(topic))) return;
+    const installCI=installation && words.includes('ci') && query.length<500 &&
       !words.some(w=>['manager','npm','pnpm','bun','yarn'].includes(w));
     // Keep scope and tool constraints, even when the user omits the category.
     const terms=installCI?['package','manager',...words.filter(notes.hasChoiceTerm)]:words;
@@ -78,7 +79,7 @@ function lookup(root, drafts, query, session, hintsCache, warn, provider,state) 
     const clipped=query.length>=500 || words.some(w=>notes.hasChoiceTerm(w) && !q.split(' ').includes(w));
     if(installCI) result.notes=result.notes.filter(n=>/^(?:learned-package-manager|choice-(?:pnpm|npm|yarn|bun))-ci$/.test(n.id));
     if(!clipped && result.reviewStatus) state.reviewStatus=result.reviewStatus==='paused'?'conflict':'pending';
-    history.push(...result.notes.filter(n=>!(clipped || (installation && otherStack)) || !/^(learned|choice)-/.test(n.id)));
+    history.push(...result.notes.filter(n=>!clipped || !/^(learned|choice)-/.test(n.id)));
   }
   const data = [];
   const encode = items => JSON.stringify(items).replaceAll('<','\\u003c');

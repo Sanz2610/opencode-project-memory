@@ -1,6 +1,6 @@
-# Explicit learning pilot
+# Project learning in 1.6.0
 
-Research only. The release and installed profile are unchanged. Use synthetic projects for development.
+Learning is optional and rule-based. Use synthetic projects for development. The sections below document release behavior and earlier pilot measurements.
 
 ## Question
 
@@ -90,7 +90,7 @@ Isolated function tests, with synthetic strings only: `sanitizeMemoryContent` in
 
 The synthetic `Từ nay dùng pnpm cho CI` case now recalls across sessions after local approval with manual access off. `node learning-test.cjs` exercises 14 tools across five scopes, including 1,400 generated non-instructions and 280 mismatched scopes. These are template-based regression checks, not a real-world error-rate estimate.
 
-## Before considering release
+## Remaining limitations and further testing
 
 - Verify real Desktop prompt IDs, metadata, tool steps and cancellation behavior. Matching IDs do not authenticate a human author. A request can fail after a rule was saved.
 - Make skipped and conflicting decisions visible locally. The prototype conservatively blocks a whole tool group if a related note exists, even across scopes, and can still miss paraphrased conflicts.

@@ -338,6 +338,8 @@ try {
     assert.doesNotMatch(JSON.stringify(e),/pnpm/);
   }
   for(const q of ['Cài dependencies cho frontend','Cài dependencies trong CI bằng npm',
+    'Which package manager for Python CI?', 'Dùng trình quản lý gói nào cho CI của Rust?',
+    'Install dependencies in CI for Flutter', 'Cài dependencies cho CI trên Python3',
     'Install Python dependencies in CI','Install dependencies in CI for requirements.txt',
     'Install dependencies for CI on Linux','Install dependencies in CI using pip',
     'Install system dependencies in CI','Review dependencies in CI','Cài dependencies',

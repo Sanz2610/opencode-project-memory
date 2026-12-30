@@ -5,6 +5,7 @@ Use OpenCode V2, Node.js 22+ on PATH and PowerShell. Context Mode is optional. R
 From a reviewed checkout outside the OpenCode configuration folder:
 
 ```powershell
+node isolation-test.cjs
 node release-test.cjs
 node panel-test.cjs
 node install.cjs
@@ -24,6 +25,8 @@ In the exact project directory, run `node "$HOME\.config\opencode\skills\memo-re
 - `lock` — revoke grants. Start a new chat to avoid reusing previous results.
 
 ## Maintenance
+
+For 1.6.0, back up `%LOCALAPPDATA%\OpenCodeNotes` and `%LOCALAPPDATA%\OpenCodeMemoryAuto` privately before upgrading. Existing grants stay in place. Learning and suggestions are off unless explicitly enabled. After updating, use **Settings → Extensions → Plugins → Project Memory → Reload** if Desktop still shows the old panel. Check for **Project Memory · 1.6.0**. Replacing a policy with CLI `set` clears learning, suggestion and separate local review grants. Older versions cannot interpret new policies and learned note headers. Preserve a matching data backup for rollback.
 
 Review differences before `node install.cjs update`, then run `node install.cjs check`. To remove program files, run `node install.cjs uninstall` from the installed version. The installer backs up replacements under `memory-backups` and preserves stored notes and permissions.
 

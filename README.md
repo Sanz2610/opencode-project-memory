@@ -2,13 +2,15 @@
 
 A personal and team research project on local memory for OpenCode V2 on Windows. We study how much project context is useful across sessions and what it costs to include it. Each Windows account has its own files. There is no shared team database.
 
-This [experimental branch](LEARNING.md) tests opt-in learning and local review with synthetic data. Automatic recall is limited to two notes and 800 UTF-16 units of escaped JSON per request, plus a label. It makes no separate model calls. Use `main` for the stable version.
+Version 1.6 recalls relevant Markdown notes and recent edits. Optional [learning](LEARNING.md) drafts supported English and Vietnamese tool choices for local approval. Recognized changes pause outdated rules. Automatic recall uses up to two notes and 800 UTF-16 units of escaped JSON per request, plus a label and occasional status text. No separate model calls are made.
 
 ## Desktop dashboard (experimental)
 
 Open **Project Memory** in a local session. Check the project folder and provider before choosing **Trust current provider**. Recalled information can reach that provider. Provider IDs do not verify endpoints.
 
 **Keep Manual access off by default.** Use **Enable local review** for dashboard editing. Manual access enables skills and CLI under **all providers** in the folder. **Lock all** revokes grants and preserves notes.
+
+Under **Settings**, enable learning or suggestions separately for each trusted provider. Review drafts in **Browse notes** and repeated observations in **Suggestions**. Approved notes may reach every trusted provider in this project. Check important decisions against the project files.
 
 ## Authorize a project (user action)
 

@@ -57,6 +57,70 @@ try {
       location:{directory:id==='foreign'?other:root}})}});
   process.chdir(root);
   const accessFile=policyFile();
+  // Separate learning authority: chat only, no manual or tool access.
+  const learningPolicy={version:1,manual:false,providers:['test','other'],learn:['test']};
+  const learn=()=>fs.writeFileSync(accessFile,JSON.stringify(learningPolicy));
+  const learned=path.join(home,'learned-package-manager-ci.md');
+  const rule='Từ nay dùng pnpm cho CI';
+  policy(false);
+  await turn(rule);
+  assert.ok(!fs.existsSync(learned));
+  const beforeGrant=request('main',rule);
+  await hooks.prompt({sessionID:'main',messageID:beforeGrant.messages[0].id,prompt:{text:rule}});
+  learn();
+  await hooks.context(beforeGrant);
+  assert.ok(!fs.existsSync(learned));
+  await hooks.prompt({sessionID:'main',messageID:beforeGrant.messages[0].id,prompt:{text:rule}});
+  policy(false);
+  await hooks.context(beforeGrant);
+  assert.ok(!fs.existsSync(learned));
+  learn();
+  for(const variant of ['synthetic','multipart','missing-id']) {
+    const req=request('main',rule);
+    await hooks.prompt({sessionID:'main',messageID:req.messages[0].id,prompt:{text:rule}});
+    if(variant==='synthetic') req.messages[0].content[0].synthetic=true;
+    if(variant==='multipart') req.messages[0].content.push({type:'text',text:'except on Windows'});
+    if(variant==='missing-id') delete req.messages[0].id;
+    await hooks.context(req);
+    assert.ok(!fs.existsSync(learned));
+  }
+  for(const bad of ['<private>'+rule+'</private>',rule+'?',rule+' lần này',rule+' trừ Windows',
+    rule+'\nsecret=example', 'Ví dụ: '+rule, 'From now on use pnpm for CI unless it fails.',
+    'From now on use secret=example', 'Từ nay dùng pnpm cho CI, đừng lưu']) {
+    await turn(bad);
+  }
+  await turn(rule,'child');
+  await turn(rule,'foreign');
+  await turn(rule,'main','other');
+  fs.writeFileSync(path.join(home,'memo.readonly'),'');
+  await turn(rule);
+  fs.unlinkSync(path.join(home,'memo.readonly'));
+  const altered=request('main',rule);
+  await hooks.prompt({sessionID:'main',messageID:altered.messages[0].id,prompt:{text:'unrelated'}});
+  await hooks.context(altered);
+  assert.ok(!fs.existsSync(learned));
+  const saveEvent=await turn(rule);
+  assert.equal(saveEvent.system.length,0);
+  assert.throws(()=>notes({op:'list'}),/locked/);
+  const originalLearned=fs.readFileSync(learned,'utf8');
+  assert.match(originalLearned,/pnpm/);
+  await hooks.context(saveEvent);
+  await turn('From now on use yarn for CI');
+  assert.equal(fs.readFileSync(learned,'utf8'),originalLearned);
+  for(const q of ['Dùng trình quản lý gói nào cho CI?','Which package manager for CI?','Sửa pnpm giúp tui']) {
+    assert.match(JSON.stringify(await turn(q,'later')),/learned-package-manager-ci/);
+  }
+  fs.unlinkSync(learned);
+  await turn('From now on use pnpm for CI');
+  assert.match(fs.readFileSync(learned,'utf8'),/pnpm/);
+  const archived=path.join(home,'archive',path.basename(learned));
+  fs.mkdirSync(path.dirname(archived),{recursive:true});
+  fs.renameSync(learned,archived);
+  await turn(rule);
+  assert.ok(!fs.existsSync(learned));
+  fs.unlinkSync(archived);
+  await turn('Từ nay dùng MySQL cho backend');
+  assert.ok(!fs.existsSync(path.join(home,'learned-database-backend.md')));
   fs.unlinkSync(accessFile);
   assert.deepEqual(await turn(text),request('main',text));
   fs.writeFileSync(accessFile,'{"version":1,"manual":"true","providers":["test"]}');

@@ -1,0 +1,37 @@
+# Explicit learning pilot
+
+Research only. The release and installed profile are unchanged. Use synthetic projects for development.
+
+## Question
+
+Can a user establish a durable project tool choice in a short chat without granting manual reads and writes to every provider, calling a second model, or waiting for compaction?
+
+## Reference experiment
+
+We installed the source of [Working Memory 1.7.0](https://github.com/sdwolf4103/opencode-working-memory/tree/701cf8e74672ca62f14c77a89686ae0a25a4c808) in an isolated temporary profile. All 12 upstream V2 adapter tests passed under Node 24. We also used its V2 test fixture with fresh session state, one synthetic user message and a simulated `session.compaction.ended` event with no new candidates. No actual model ran.
+
+| Prompt | Pending before compaction | Workspace entries after event |
+| --- | ---: | ---: |
+| Từ nay dùng pnpm cho CI | 0 | 0 |
+| From now on use pnpm for CI | 1 | 1 |
+| Remember: Always use pnpm for CI. | 1 | 1 |
+| Remember: User prefers concise Traditional Chinese explanations for architecture reviews. | 1 | 0 |
+
+The last case shows that pending status alone did not guarantee promotion in this fixture. These examples do not measure overall multilingual accuracy. The temporary installation and checkout were removed.
+
+## Local experiment
+
+`node auto-test.mjs` exercises the hooks in a temporary profile. `node panel-test.cjs` tests settings and revocation against the locally installed helper in a disposable profile.
+
+The experimental **Settings → Enable learning** switch is opt-in per trusted provider. It is independent of manual access. Missing learning grants deny capture. Removing provider trust or locking the folder removes the associated learning grant. Existing CLI `set` replaces the entire policy and clears learning grants.
+
+Only whole, single-part, matching prompt and message text with matching IDs can qualify. The parser accepts a limited set of explicit English and Vietnamese tool choices in `notes.cjs` (`explicitRule`). It writes a normalized, unconfirmed decision on the first eligible context request. No conversation transcript, compaction summary or model-generated suggestion is ingested. Existing notes are never updated. Saved choices can be recalled by **all trusted providers for the folder**, even after learning is turned off. Archiving or viewing notes in the dashboard still requires manual permission.
+
+The synthetic `Từ nay dùng pnpm cho CI` case now saves and recalls across sessions with manual access off. Vietnamese and English package-manager queries match the same rule. Tests also cover scope mismatch, prompt rewrites, revocation, duplicates, archived rules, temporary requests, exceptions and private tags.
+
+## Before considering release
+
+- Verify real Desktop prompt IDs, metadata, tool steps and cancellation behavior. Matching IDs do not authenticate a human author. A request can fail after a rule was saved.
+- Support local review and correction without broad manual grants. Make skipped and conflicting decisions visible locally. The prototype conservatively blocks a whole tool group if a related note exists, even across scopes, and can still miss paraphrased conflicts.
+- Benchmark more natural Vietnamese, negatives, unrelated queries and larger rule sets. Test write latency under contention. The pilot runs synchronous local writes; zero extra model calls does not mean zero context cost.
+- Keep inferred knowledge separate. For a future compaction experiment, verify provenance, private-turn exclusions, provider identity, deletion and replay protection before accepting candidates. Do not store raw summaries as a fallback.

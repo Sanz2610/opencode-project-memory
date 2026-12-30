@@ -151,6 +151,26 @@ function tryAcquire(dir) {
   return () => { fs.unlinkSync(marker); fs.rmdirSync(dir); };
 }
 
+// Pilot: recognize the entire instruction, never a substring of a longer prompt.
+// A fixed vocabulary keeps free-form prompt data out of durable memory.
+const choices = {
+  'package-manager':['pnpm','yarn','npm','bun'],
+  'database':['sqlite','postgresql','mysql','mariadb'],
+  'test-runner':['jest','vitest','mocha','pytest'],
+  'formatter':['prettier','biome'],
+};
+function explicitRule(raw) {
+  if(typeof raw!=='string' || raw.length>128 || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(raw)) return;
+  const s=raw.normalize('NFC').trim().toLowerCase().replace(/ +/g,' ');
+  const match=/^(?:từ nay|từ giờ|về sau),? (?:dùng|sử dụng) ([a-z]+)(?: (?:cho|trong) (ci|frontend|backend|windows|linux))?(?: nha| nhé)?[.!]?$/.exec(s) ||
+    /^(?:from now on,? use|always use|remember: always use) ([a-z]+)(?: (?:for|in|on) (ci|frontend|backend|windows|linux))?[.!]?$/.exec(s);
+  if(!match) return;
+  const [,tool,scope]=match;
+  const group=Object.keys(choices).find(k=>choices[k].includes(tool));
+  if(!group) return;
+  return {id:`learned-${group}-${scope||'project'}`,kind:'decision',text:s,group};
+}
+const learning=Symbol('explicit learning');
 function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
   archived = false, mode = 'brief', quarantine = false } = {}, directory = process.cwd(), hintsCache, automatic) {
   const cwd = fs.realpathSync(directory);
@@ -172,7 +192,8 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
   for (const p of [base, home, bin]) inspect(p);
   if (op === 'where' && automatic) return { project, home };
   const rights=require('./access.cjs')(home,automatic?.provider);
-  check(automatic ? rights.auto : rights.manual, 'Project memory locked. Only the user can authorize access in a local terminal.');
+  const capturing=automatic?.intent===learning;
+  check(capturing ? rights.learn : automatic ? rights.auto : rights.manual, 'Project memory locked. Only the user can authorize access in a local terminal.');
   if (op === 'where') return { project, home };
   const limit=mode==='hints' ? capacity(home) : undefined;
   function file(dir, name) {
@@ -279,7 +300,8 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
   const lock = path.join(home, '.writing');
   const release = acquire(lock);
   try {
-    check(require('./access.cjs')(home).manual,'Project memory locked.');
+    const currentAccess=require('./access.cjs')(home,automatic?.provider);
+    check(capturing ? currentAccess.learn && automatic.writable() : currentAccess.manual,'Project memory locked.');
     const src = op === 'restore' ? cold : live;
     check(!quarantine || (op === 'archive' && quarantine === true), 'Quarantine is archive-only.');
     let current;
@@ -291,6 +313,7 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
       }
       check(!quarantine || !current.kind, 'Use normal archive for a readable note.');
     }
+    if(capturing && (current || inspect(cold))) return {skipped:true};
     check(current ? current.rev === rev : op === 'save' && rev === undefined,
       'Missing note or revision mismatch. Read current note before changing it.');
     if (op==='confirm') {
@@ -302,8 +325,12 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
       for (const name of names(home)) {
         if (name===id+'.md') continue;
         let other;
-        try { other=read(home,name.slice(0,-3)); } catch { continue; }
+        try { other=read(home,name.slice(0,-3)); } catch { if(capturing) return {skipped:true}; continue; }
         if (other.kind==='checkpoint') continue;
+        if(capturing) {
+          const tokens=words(other.id+' '+other.text);
+          if(choices[automatic.group].some(tool=>tokens.includes(tool))) return {skipped:true};
+        }
         check(other.kind!==kind || other.text.trim().normalize('NFC')!==text.trim().normalize('NFC'), `Duplicate of ${other.id}. Review the existing note.`);
         check(!opposed(other.text,text), `Possible conflict with ${other.id}. Review before changing the rule.`);
       }
@@ -334,6 +361,13 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1,
   }
 }
 module.exports = run;
+module.exports.canLearn=raw=>!!explicitRule(raw);
+module.exports.learn=(directory,provider,raw,writable)=>{
+  const rule=explicitRule(raw);
+  if(!rule) return;
+  const result=run({...rule,op:'save'},directory,undefined,{provider,intent:learning,group:rule.group,writable});
+  return result.skipped ? 'skipped' : 'saved';
+};
 module.exports.capacity = capacity;
 module.exports.locked = (home,fn)=>{
   for (const dir of [path.dirname(home),home]) inspect(dir);

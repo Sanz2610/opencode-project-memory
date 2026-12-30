@@ -212,6 +212,15 @@ module.exports = plugin.defineWindow((ctx) => {
             ask("Revoke automatic and manual access? Notes stay on disk.", "lock"), "outline"))
           pages.push(row(controls))
           if (s.details) {
+            if (trusted) {
+              const learning = policy.learn && policy.learn.includes(provider)
+              pages.push(card([title("Learn explicit rules · " + (learning ? "On" : "Off")),
+                sub("Pilot: say “From now on use pnpm for CI” or “Từ nay dùng pnpm cho CI”."),
+                row([button(learning ? "Stop learning" : "Enable learning", () =>
+                  ask(learning ? "Stop learning on " + provider + "? Saved rules remain." :
+                    "Save supported tool choices from prompts on " + provider + "? All trusted providers for this folder may recall them. Existing rules stay unchanged.", "learn", { provider }))]),
+              ]))
+            }
             if (providers.length) {
               const grants = [title("Trusted providers")]
               for (const id of providers) grants.push(row([button("Remove " + id, () => ask("Remove " + id + " from automatic access?", "remove", { provider: id }))]))

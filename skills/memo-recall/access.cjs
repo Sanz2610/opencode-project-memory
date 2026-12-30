@@ -5,9 +5,10 @@ const path=require('node:path');
 const {randomUUID}=require('node:crypto');
 const validID=id=>typeof id==='string' && /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/.test(id);
 function valid(policy) {
-  return policy && Object.keys(policy).sort().join() === 'manual,providers,version' &&
+  return policy && ['manual,providers,version','learn,manual,providers,version'].includes(Object.keys(policy).sort().join()) &&
     policy.version===1 && typeof policy.manual==='boolean' &&
-    Array.isArray(policy.providers) && policy.providers.every(validID);
+    Array.isArray(policy.providers) && policy.providers.every(validID) &&
+    (policy.learn===undefined || (Array.isArray(policy.learn) && policy.learn.every(id=>policy.providers.includes(id))));
 }
 function read(home) {
   try {
@@ -21,7 +22,8 @@ function read(home) {
 }
 function access(home,provider) {
   const policy=read(home);
-  return {manual:policy?.manual===true,auto:!!(validID(provider) && policy?.providers.includes(provider))};
+  const auto=!!(validID(provider) && policy?.providers.includes(provider));
+  return {manual:policy?.manual===true,auto,learn:auto && !!policy.learn?.includes(provider)};
 }
 module.exports=access;
 access.read=read;

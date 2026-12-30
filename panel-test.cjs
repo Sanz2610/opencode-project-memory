@@ -95,6 +95,13 @@ async function test() {
   assert.ok(!button('Trust current provider'));
   await click('Settings');
   assert.ok(button('Remove beta'));
+  await confirm('Enable learning');
+  await click('Settings');
+  assert.ok(button('Stop learning'));
+  await confirm('Remove beta');
+  await confirm('Trust current provider');
+  await click('Settings');
+  assert.ok(button('Enable learning'));
   await confirm('200');
   assert.ok(shows('limit 200'));
   await click('Settings');

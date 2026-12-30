@@ -26,7 +26,7 @@ function dispatch(request) {
     access.resize(home,request.count);
     return status();
   }
-  if (['trust','remove','manual','lock'].includes(action)) {
+  if (['trust','remove','manual','lock','learn'].includes(action)) {
     if (policy===undefined) throw Error('Refresh required.');
     const next={version:1,manual:policy?.manual??false,providers:policy?.providers??[]};
     if (action==='lock') {
@@ -34,12 +34,19 @@ function dispatch(request) {
       next.manual=false;
     } else {
       if (status().invalid) throw Error('Reset invalid policy first.');
+      let learn=policy?.learn??[];
       if (action==='manual') next.manual=!next.manual;
+      else if (action==='learn') {
+        if (!access.validID(provider) || !next.providers.includes(provider)) throw Error('Untrusted provider.');
+        learn=learn.includes(provider)?learn.filter(id=>id!==provider):[...learn,provider];
+      }
       else {
         if (!access.validID(provider)) throw Error('Invalid provider.');
         next.providers=next.providers.filter(x=>x!==provider);
         if (action==='trust') next.providers.push(provider);
+        if (action==='remove') learn=learn.filter(id=>id!==provider);
       }
+      if (learn.length) next.learn=learn;
     }
     access.write(home,next,policy);
     return status();

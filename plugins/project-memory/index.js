@@ -47,7 +47,8 @@ function lookup(root, drafts, query, session, hintsCache, warn, provider) {
     const recent = drafts.latest(session);
     if (recent) history.push(recent);
   } else {
-    const words = [...new Set(query.match(/[a-z][a-z0-9]{2,}(?:\+\+|#)?|c\+\+|c#/g) || [])]
+    const topic = query.replace(/\btrinh quan ly goi\b/g,'package manager').replace(/\bco so du lieu\b/g,'database');
+    const words = [...new Set(topic.match(/[a-z][a-z0-9]{2,}(?:\+\+|#)?|c\+\+|c#|\bci\b/g) || [])]
       .filter(w=>!ignored.has(w) && w.length <= 30).slice(0,8);
     if (!words.length) return;
     const result=request({op:'find',mode:'hints',q:words.join(' ').slice(0,160)});
@@ -114,7 +115,8 @@ export async function setup(ctx) {
       if (stopped || !raw || mode==='off' || optOut(raw)) return;
       // Keep no copy of the prompt, including those from children or cancelled turns.
       for (const [id,s] of pending) if (s.expires<Date.now()) pending.delete(id);
-      put(pending,e.sessionID,{messageID:e.messageID,digest:cache.hash(raw),expires:Date.now()+600000});
+      const learn = mode==='auto' && notes.canLearn(raw) ? access.read(home)?.learn : undefined;
+      put(pending,e.sessionID,{messageID:e.messageID,digest:cache.hash(raw),learn,expires:Date.now()+600000});
     } catch { warn('prompt'); }
   });
   await ctx.session.hook('context',async e=>{
@@ -159,11 +161,21 @@ export async function setup(ctx) {
         maintain(mode,drafts);
         const query = fold(part.text.trim().slice(0,500));
         state.save = !oneOff.test(query) && (remember.test(query) || directSave.test(part.text));
+        if (rights.learn && state.learn?.includes(provider) && mode==='auto' && byId && msg.content.length===1 &&
+            !part.synthetic && cache.hash(part.text.trim())===state.digest && !oneOff.test(query)) {
+          try {
+            const result=notes.learn(root,provider,part.text,()=>settings(home)==='auto');
+            if (result) {
+              state.save=true;
+              state.handled=true;
+            }
+          } catch { warn('learn'); state.handled=true; state.save=true; }
+        }
         state.hint = state.save ? undefined : lookup(root,drafts,query,e.sessionID,hintsCache,warn,provider);
         state.resolved = true;
       }
       state.authorized=true;
-      if (state.save && rights.manual && mode==='auto' && !e.system.some(p=>p.text===reminder)) {
+      if (state.save && !state.handled && rights.manual && mode==='auto' && !e.system.some(p=>p.text===reminder)) {
         e.system.push({type:'text',text:reminder});
       }
       if (state.hint) {

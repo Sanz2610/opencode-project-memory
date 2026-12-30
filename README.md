@@ -1,5 +1,7 @@
 # OpenCode Project Memory
 
+> **Research branch, based on v1.5.1.** See [Learning pilot](LEARNING.md) for experimental behavior and limits. Use `main` for installation.
+
 [![Windows checks](https://github.com/Sanz2610/opencode-project-memory/actions/workflows/test.yml/badge.svg)](https://github.com/Sanz2610/opencode-project-memory/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 

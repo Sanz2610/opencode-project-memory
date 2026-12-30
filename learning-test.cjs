@@ -67,6 +67,34 @@ try {
     assert.deepEqual(find(`${tool} ${scope}`),[]);
     cases++;
   }
+  for(const [i,tool] of tools.entries()) for(const scope of scopes) {
+    const id=`choice-${tool}-${scope}`,root=path.join(tmp,id);
+    fs.mkdirSync(root);
+    const {home}=notes.inProject(root,{op:'where'});
+    access.write(home,{version:1,manual:false,review:true,providers:['fixture'],learn:['fixture']});
+    const review=args=>notes.review(root,{...args,id});
+    const cache=new Map();
+    const hints=()=>notes.inProject(root,{op:'find',mode:'hints',q:`${tool} ${scope}`},cache,'fixture').notes;
+    review({op:'save',kind:'decision',text:`This project uses ${tool} for ${scope}.`});
+    const next=alternatives[i];
+    let lastHold;
+    for(const q of [`${scope} đã chuyển từ ${tool} sang ${next} rồi ông.`,`${scope} switched from ${tool} to ${next}.`,
+      `${scope} không còn dùng ${tool} nữa.`,`${scope} no longer uses ${tool}.`,`Always use ${next} for ${scope}`,
+      `We stopped using ${tool} for ${scope}.`,`We no longer use ${tool} for ${scope}.`,
+      `Ngừng dùng ${tool} cho ${scope} nhé.`,`Không còn dùng ${tool} cho ${scope} nữa.`,
+      `For ${scope}, use ${next} instead of ${tool}.`]) {
+      assert.equal(hints()[0]?.id,id,q);
+      const before=review({op:'get'});
+      notes.learn(root,'fixture',q,()=>true);
+      assert.deepEqual(hints(),[],q);
+      assert.throws(()=>review({op:'confirm',rev:before.rev}),/revision/);
+      const paused=review({op:'get'});
+      assert.ok(paused.needsReview);
+      if(lastHold) assert.throws(()=>review({op:'confirm',rev:lastHold}),/revision/);
+      lastHold=paused.rev;
+      review({op:'confirm',rev:paused.rev});
+    }
+  }
   console.log({cases,invalid,wrongScope});
 } finally {
   fs.rmSync(tmp,{recursive:true,force:true});

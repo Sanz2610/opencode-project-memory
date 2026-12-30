@@ -167,7 +167,7 @@ module.exports = plugin.defineWindow((ctx) => {
           ])]))
         } else if (data.note) {
           const n = data.note
-          const pendingRule = n.id.startsWith("learned-") && !n.confirmed
+          const pendingRule = n.needsReview || (n.id.startsWith("learned-") && !n.confirmed)
           const target = { id: n.id, rev: n.rev, archived: data.archived, page: data.page }
           const actions = [button("Back", () => run("list", target))]
           if (data.archived) actions.push(button("Restore", () => ask("Restore " + n.id + "?", "restore", target)))

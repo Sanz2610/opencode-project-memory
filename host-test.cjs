@@ -3,6 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),
 const assert=require('node:assert/strict');
 const exe=path.resolve(process.argv[2]);
 const fail=process.argv[3]==='--invalid-summary';
+const burst=process.argv[3]==='--burst';
 const tmp=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'memo-v2-'));
 const root=path.join(tmp,'work'),dest=path.join(tmp,'.config/opencode');
 fs.mkdirSync(root);
@@ -18,7 +19,10 @@ fs.writeFileSync(plugin,fs.readFileSync(plugin,'utf8').replace('if(ctx.event?.su
   let step=0;
   for(const name of ['prompt','context','compaction']) await ctx.session.hook(name,e=>{
     trace([name,e.model?.providerID,!!e.messageID,e.messages?.filter(m=>m.role==='user').map(m=>[!!m.id,m.content?.length,m.content?.[0]?.type,!!m.content?.[0]?.synthetic])]);
-    if(name==='context') void (async()=>{
+    if(${burst} && name==='prompt' && e.prompt.text.startsWith('Từ nay')) void (async()=>{
+      for(const text of ['Always use biome for frontend','Check the build.']) await ctx.session.prompt({sessionID:e.sessionID,text});
+    })().catch(()=>trace('queue failed'));
+    if(!${burst} && name==='context') void (async()=>{
       const sessionID=e.sessionID;
       const text=['This project uses Vitest for CI.', 'Dự án này dùng vitest cho CI.'][step++];
       if(text) return ctx.session.prompt({sessionID,text});
@@ -42,6 +46,11 @@ server.listen(0,'127.0.0.1',async()=>{
     const run=(text)=>new Promise((resolve,reject)=>{const child=cp.execFile(exe,['run','--standalone','-m','fixture/demo',text],{cwd:root,env,timeout:45000},(e,o,s)=>{if(e)console.log(s.slice(-350));e?reject(e):resolve()});child.stdin.end()});
     await run('Từ nay dùng pnpm cho CI');
     const rows=notes.review(root,{op:'list'}).notes;
+    if(burst) {
+      assert.deepEqual(rows.map(n=>n.id).sort(),['learned-formatter-frontend','learned-package-manager-ci']);
+      assert.ok(rows.every(n=>!n.confirmed));
+      console.log('PASS: queued prompts');return;
+    }
     assert.deepEqual(rows.map(n=>n.id),['learned-package-manager-ci']);
     assert.ok(!rows[0].confirmed);
     assert.deepEqual(notes.suggestions(home,'fixture','list').map(n=>n.code),fail?[]:['vitest:ci']);

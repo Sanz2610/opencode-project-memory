@@ -167,6 +167,31 @@ try {
   const beforeGrant=request('main',rule);
   await hooks.prompt({sessionID:'main',messageID:beforeGrant.messages[0].id,prompt:{text:rule}});
   learn();
+  const burst=async (texts,change=()=>{})=>{
+    const e=request('burst',texts.at(-1));
+    e.messages=[];
+    for(const [i,text] of texts.entries()) {
+      const m=request('burst',text).messages[0];m.id='queued-'+i;
+      await hooks.prompt({sessionID:'burst',messageID:m.id,prompt:{text}});
+      e.messages.push(m);
+    }
+    change(e.messages);
+    await hooks.context(e);await hooks.context(e);
+    return e;
+  };
+  for(const change of [a=>a.reverse(),a=>a[0].content[0].synthetic=true,a=>a[0].content[0].text+='?',
+    a=>a.shift(),a=>a.unshift(a[0]),a=>a[0].id=a[1].id]) {
+    await burst([rule,'check SQLite'],change);
+    assert.ok(!fs.existsSync(learned));
+  }
+  for(const texts of [[rule,'<private>','check SQLite'],['Đừng nhớ nội dung này',rule],
+    [rule,'Chỉ lần này','Check SQLite'],[rule,...Array(8).fill('Check SQLite')]]) {
+    assert.doesNotMatch(JSON.stringify(await burst(texts)),/local-project-memory/);
+    assert.ok(!fs.existsSync(learned));
+  }
+  await burst([rule,'Always use yarn for CI','Check build']);
+  assert.ok(notes.review(root,{op:'get',id:'learned-package-manager-ci'}).needsReview);
+  fs.unlinkSync(learned);fs.unlinkSync(path.join(home,'.review-learned-package-manager-ci'));
   await hooks.context(beforeGrant);
   assert.ok(!fs.existsSync(learned));
   await hooks.prompt({sessionID:'main',messageID:beforeGrant.messages[0].id,prompt:{text:rule}});
@@ -227,6 +252,11 @@ try {
     assert.doesNotMatch(JSON.stringify(await turn(q,'later')),/learned-package-manager-ci/);
   }
   const oldRevision=readChoice().rev;
+  for(const q of ['We stopped using pnpm for CI except on staging.',
+    'Ngừng dùng pnpm cho CI trừ khi test.', 'We no longer use pnpm for CI and frontend.']) {
+    assert.doesNotMatch(JSON.stringify(await turn(q,'later')),/learned-package-manager-ci/);
+    assert.equal(readChoice().rev,oldRevision);
+  }
   fs.writeFileSync(accessFile,JSON.stringify({...learningPolicy,learn:[]}));
   for(const q of ['Tôi không muốn dùng pnpm cho CI nữa, kiểm tra lại nhé',
     "I don't want to use pnpm for CI anymore. Check the config."]) {
@@ -249,6 +279,8 @@ try {
   assert.match(JSON.stringify(await turn('Fix pnpm for CI','later')),/learned-package-manager-ci/);
   for(const change of ['Stop using pnpm for CI','Từ nay không dùng pnpm nữa',
     'CI giờ chuyển sang Yarn thay cho pnpm rồi ông.', 'CI now uses yarn instead of pnpm.',
+    'We stopped using pnpm for CI.', 'We no longer use pnpm for CI.', 'Ngừng dùng pnpm cho CI nhé.',
+    'Không còn dùng pnpm cho CI nữa.', 'For CI, use yarn instead of pnpm.',
     'Tôi không muốn dùng pnpm cho CI','Không thích dùng pnpm cho CI',"I don't want to use pnpm anymore"]) {
     assert.doesNotMatch(JSON.stringify(await turn(change)),/learned-package-manager-ci/);
     assert.equal(readChoice().needsReview,true);
@@ -319,7 +351,15 @@ try {
   rewritten.messages[0].content[0].text='Sửa SQLite sau khi thay đổi prompt';
   await hooks.prompt({sessionID:'main',messageID:rewritten.messages[0].id,prompt:{text}});
   await hooks.context(rewritten);
-  assert.match(rewritten.messages[0].content[0].text,/Dùng SQLite/);
+  assert.equal(rewritten.messages[0].content.length,1);
+  const retry=await turn(text,'retry');
+  assert.equal(retry.messages[0].content.length,2);
+  retry.messages[0].content.at(-1).text='Sửa frontend';
+  await hooks.context(retry);
+  assert.equal(retry.messages[0].content.length,1);
+  retry.messages[0].content[0].text=text;
+  await hooks.context(retry);
+  assert.equal(retry.messages[0].content.length,1);
   const unrelated=request('main',text);
   unrelated.messages[0].id='different-id';
   await hooks.context(unrelated);

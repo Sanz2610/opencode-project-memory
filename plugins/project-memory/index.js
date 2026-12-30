@@ -113,12 +113,14 @@ export async function setup(ctx) {
   }
   await ctx.session.hook('prompt', e=>{
     try {
+      const prior=pending.get(e.sessionID);
       pending.delete(e.sessionID);
       verified.delete(e.sessionID);
       const raw = e.prompt?.text?.trim();
       const mode = settings(home);
       if (mode==='off') hintsCache.clear();
       if (stopped || !raw || mode==='off' || optOut(raw)) {
+        if(!stopped) put(pending,e.sessionID,{blocked:true,expires:Date.now()+600000});
         observations.delete(e.sessionID);
         awaiting.delete(e.sessionID);
         return;
@@ -126,7 +128,14 @@ export async function setup(ctx) {
       // Keep no copy of the prompt, including those from children or cancelled turns.
       for (const [id,s] of pending) if (s.expires<Date.now()) pending.delete(id);
       const grants = mode==='auto' && (notes.canLearn(raw) || notes.observation(raw)) ? access.read(home) : undefined;
-      put(pending,e.sessionID,{messageID:e.messageID,digest:cache.hash(raw),learn:grants?.learn,suggest:grants?.suggest,expires:Date.now()+600000});
+      const queued=prior && !prior.resolved && prior.expires>=Date.now();
+      if(queued && (prior.blocked || prior.earlier.length>=7)) {
+        put(pending,e.sessionID,{blocked:true,expires:Date.now()+600000});
+        observations.delete(e.sessionID); awaiting.delete(e.sessionID); return;
+      }
+      const earlier=queued ? [...prior.earlier,prior.entry] : [];
+      const entry={messageID:e.messageID,digest:cache.hash(raw),learn:grants?.learn,suggest:grants?.suggest,expires:Date.now()+600000};
+      put(pending,e.sessionID,{...entry,entry,earlier});
     } catch { warn('prompt'); }
   });
   await ctx.session.hook('context',async e=>{
@@ -141,6 +150,7 @@ export async function setup(ctx) {
       if (ri>=0) e.system.splice(ri,1);
       const state = pending.get(e.sessionID);
       if (!state || state.expires<Date.now()) return;
+      if(state.blocked) { pending.delete(e.sessionID); return; }
       state.authorized=false;
       const provider=e.model?.providerID;
       if (!access(home,provider).auto || (state.provider && provider!==state.provider)) {
@@ -154,15 +164,33 @@ export async function setup(ctx) {
       const i = e.messages.findLastIndex(m=>m.role==='user');
       if (i<0) return;
       const msg = e.messages[i];
+      // Only the exact, consecutive tail of user messages may be learned together.
+      const batch=[];
+      if(state.earlier.length) {
+        const entries=[...state.earlier,state.entry];
+        const ids=new Set(entries.map(x=>x.messageID));
+        let valid=ids.size===entries.length && e.messages.filter(m=>ids.has(m.id)).length===entries.length;
+        for(const [j,item] of entries.entries()) {
+          const m=e.messages[i-entries.length+1+j],p=m?.content?.[0];
+          if(!item.messageID || item.expires<Date.now() || m?.role!=='user' || m.id!==item.messageID ||
+             m.content?.length!==1 || p?.type!=='text' || p.synthetic || typeof p.text!=='string' ||
+             optOut(p.text) || cache.hash(p.text.trim())!==item.digest) {valid=false;break;}
+          batch.push([item,m,p]);
+        }
+        if(!valid) {
+          pending.delete(e.sessionID);observations.delete(e.sessionID);awaiting.delete(e.sessionID);return;
+        }
+      }
       if (!Array.isArray(msg.content)) return;
       // Other prompt hooks can rewrite the text after admission. Never match a different ID.
       const byId = state.messageID && msg.id;
-      if (byId && msg.id!==state.messageID) return;
+      if (!byId || msg.id!==state.messageID || e.messages.filter(m=>m.id===msg.id).length!==1) {
+        pending.delete(e.sessionID);observations.delete(e.sessionID);awaiting.delete(e.sessionID);return;
+      }
       if (msg.content.some(p=>p.type==='text' && p.text.startsWith(marker))) return;
       const parts = msg.content.filter(p=>p.type==='text' && typeof p.text==='string');
-      const part = parts.find(p=>cache.hash(p.text.trim())===state.digest) || (byId && parts[0]);
-      if (!part) return;
-      if (parts.some(p=>optOut(p.text))) { pending.delete(e.sessionID); observations.delete(e.sessionID); awaiting.delete(e.sessionID); return; }
+      const part = parts.find(p=>cache.hash(p.text.trim())===state.digest);
+      if (!part || part.synthetic || parts.some(p=>optOut(p.text))) { pending.delete(e.sessionID); observations.delete(e.sessionID); awaiting.delete(e.sessionID); return; }
       if (!await allowed(e.sessionID) || pending.get(e.sessionID)!==state) return;
       const mode = settings(home);
       if (mode==='off') return;
@@ -178,25 +206,29 @@ export async function setup(ctx) {
         state.save = !oneOff.test(query) && (remember.test(query) || directSave.test(part.text));
         const direct=mode==='auto' && byId && msg.content.length===1 && !part.synthetic &&
           cache.hash(part.text.trim())===state.digest && !oneOff.test(query);
-        if (direct && rights.suggest && state.suggest?.includes(provider) && notes.observation(part.text)) {
-          const ids=observations.get(e.sessionID)?.ids || new Map();
-          put(ids,msg.id,state.digest);
-          put(observations,e.sessionID,{provider,ids});
-        }
-        if (direct && rights.learn && state.learn?.includes(provider)) {
-          try {
-            const result=notes.learn(root,provider,part.text,()=>settings(home)==='auto');
-            if (result) {
-              state.save=true;
-              state.handled=true;
+        if(!state.resolved && direct && !batch.some(([, ,p])=>oneOff.test(fold(p.text)))) {
+          for(const [item,message,input] of batch.length?batch:[[state.entry,msg,part]]) {
+            if (rights.suggest && item.suggest?.includes(provider) && notes.observation(input.text)) {
+              const ids=observations.get(e.sessionID)?.ids || new Map();
+              put(ids,message.id,item.digest);
+              put(observations,e.sessionID,{provider,ids});
             }
-          } catch { warn('learn'); state.handled=true; state.save=true; }
+            if (rights.learn && item.learn?.includes(provider)) {
+              try {
+                const result=notes.learn(root,provider,input.text,()=>settings(home)==='auto');
+                if (result && item===state.entry) {
+                  state.save=true;
+                  state.handled=true;
+                }
+              } catch { warn('learn'); state.handled=true; state.save=true; }
+            }
+          }
         }
-        state.hint = state.save || notes.rejectsChoice(part.text) ? undefined : lookup(root,drafts,query,e.sessionID,hintsCache,warn,provider);
+        state.hint = state.save || batch.length || notes.rejectsChoice(part.text) ? undefined : lookup(root,drafts,query,e.sessionID,hintsCache,warn,provider);
         state.resolved = true;
       }
       state.authorized=true;
-      if (state.save && !state.handled && rights.manual && mode==='auto' && !e.system.some(p=>p.text===reminder)) {
+      if (!batch.length && state.save && !state.handled && rights.manual && mode==='auto' && !e.system.some(p=>p.text===reminder)) {
         e.system.push({type:'text',text:reminder});
       }
       if (state.hint) {

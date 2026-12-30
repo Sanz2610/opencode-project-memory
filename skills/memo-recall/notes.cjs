@@ -191,12 +191,23 @@ function explicitRule(raw) {
   const [,tool,scope]=match;
   const group=Object.keys(choices).find(k=>choices[k].includes(tool));
   if(!group) return;
-  return {id:`learned-${group}-${scope||'project'}`,kind:'decision',text:s,group,tool};
+  return {id:`learned-${group}-${scope||'project'}`,kind:'decision',text:s,group,tool,scope};
 }
 // A cancellation can suspend a learned choice, never create or replace one.
 function withdrawal(raw) {
   if(typeof raw!=='string' || raw.length>128 || /[\p{Cc}\p{Cf}]/u.test(raw)) return;
   const s=raw.normalize('NFC').trim().toLowerCase();
+  const switchFrom=/^(ci|frontend|backend|linux|windows) (?:(?:giờ |đã )?(?:chuyển|đổi) từ ([a-z]+) (?:sang|qua) ([a-z]+)(?: rồi)?(?: ông)?|(?:has )?(?:switched|moved|migrated) from ([a-z]+) to ([a-z]+))[.!]?$/.exec(s);
+  if(switchFrom) {
+    const [,scope,oldVI,nextVI,oldEN,nextEN]=switchFrom;
+    return withdrawal(`${scope} now uses ${nextVI||nextEN} instead of ${oldVI||oldEN}`);
+  }
+  const retired=/^(ci|frontend|backend|linux|windows) (?:(?:giờ |đã )?(?:không còn (?:dùng|sử dụng)|bỏ) ([a-z]+)(?: nữa| rồi)?|no longer uses ([a-z]+))[.!]?$/.exec(s);
+  if(retired) return withdrawal(`stop using ${retired[2]||retired[3]} for ${retired[1]}`);
+  const replacement=/^for (ci|frontend|backend|linux|windows),? use ([a-z]+) instead of ([a-z]+)[.!]?$/.exec(s);
+  if(replacement) return withdrawal(`${replacement[1]} now uses ${replacement[2]} instead of ${replacement[3]}`);
+  const stopped=/^(?:we (?:stopped using|no longer use|have stopped using)|(?:ngừng|ngưng|không còn) (?:dùng|sử dụng)) ([a-z]+)(?: (?:cho|trong|for|in|on) (ci|frontend|backend|windows|linux))?(?: nữa)?(?: nhé| nha)?[.!]?$/.exec(s);
+  if(stopped) return withdrawal(`stop using ${stopped[1]}${stopped[2]?' for '+stopped[2]:''}`);
   const changed=/^(ci|frontend|backend|linux|windows) (?:(?:giờ |đã )?(?:chuyển sang|dùng) ([a-z]+) thay (?:cho )?([a-z]+)(?: rồi)?(?: ông)?|now uses ([a-z]+) instead of ([a-z]+))[.!]?$/.exec(s);
   if(changed) {
     const [,scope,nextVI,oldVI,nextEN,oldEN]=changed;
@@ -298,8 +309,11 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1, s
   function read(dir, name, metadataOnly = false) {
     const note=readFile(dir,name,metadataOnly);
     // Holds are independent of Markdown timestamps and must survive a warm cache.
-    if(name.startsWith('learned-') && inspect(hold(name))) {
-      return {...note,confirmed:false,needsReview:true,rev:hash(note.rev+':held')};
+    const marker=(name.startsWith('learned-') || name.startsWith('choice-')) && inspect(hold(name));
+    if(marker) {
+      check(marker.isFile() && marker.nlink===1 && marker.size<=100,'Invalid review marker.');
+      const generation=fs.readFileSync(hold(name),'utf8');
+      return {...note,confirmed:false,needsReview:true,rev:hash(note.rev+':held:'+generation)};
     }
     return note;
   }
@@ -343,7 +357,7 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1, s
     check(suggestion(suggestionCode),'Invalid suggestion.');
     return related(module.exports.choiceGroup(suggestionCode));
   }
-  const pendingRule=note=>note.id.startsWith('learned-') && !note.confirmed;
+  const pendingRule=note=>note.needsReview || (note.id.startsWith('learned-') && !note.confirmed);
   if (op === 'get') {
     const note=read(folder,id);
     check(reviewing || !pendingRule(note),'Pending rule. Review locally first.');
@@ -356,7 +370,7 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1, s
     const all = names(folder);
     if(reviewing && op==='list' && !archived) {
       const priority=new Set();
-      for(const file of all) if(file.startsWith('learned-')) {
+      for(const file of all) if(file.startsWith('learned-') || file.startsWith('choice-')) {
         try {if(pendingRule(read(folder,file.slice(0,-3)))) priority.add(file);}
         catch { /* normal listing reports malformed notes */ }
       }
@@ -431,16 +445,22 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1, s
   try {
     const currentAccess=require('./access.cjs')(home,automatic?.provider);
     check(capturing ? currentAccess.learn && automatic.writable() : reviewing ? currentAccess.review : currentAccess.manual,'Project memory locked.');
-    if(capturing && automatic.retract) {
+    if(capturing) {
       const scopes=automatic.scope?[automatic.scope,'project']:['ci','frontend','backend','windows','linux','project'];
+      let conflict=false;
       for(const scope of scopes) {
-        const target=`learned-${automatic.group}-${scope}`;
-        if(!inspect(file(home,target)) || inspect(hold(target))) continue;
-        if(words(read(home,target).text).includes(automatic.tool)) {
-          fs.writeFileSync(hold(target),'withdrawn choice\n',{flag:'wx',mode:0o600});
+        const targets=[`learned-${automatic.group}-${scope}`,...choices[automatic.group].map(t=>`choice-${t}-${scope}`)];
+        for(const target of targets) {
+          if(!inspect(file(home,target))) continue;
+          const existing=read(home,target);
+          const tool=target.startsWith('learned-')?explicitRule(existing.text)?.tool:observation(existing.text)?.split(':')[0];
+          if(!tool || !choices[automatic.group].includes(tool)) continue;
+          if(automatic.retract ? tool!==automatic.tool : tool===automatic.tool) continue;
+          conflict=true;
+          if(!existing.needsReview) fs.writeFileSync(hold(target),randomUUID(),{flag:'wx',mode:0o600});
         }
       }
-      return {skipped:true};
+      if(automatic.retract || conflict) return {skipped:true};
     }
     if(reviewing && op==='save' && suggestionCode) {
       check(suggestion(suggestionCode) && !related(module.exports.choiceGroup(suggestionCode)), 'Possible conflict. Review existing notes first.');
@@ -456,13 +476,8 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1, s
       }
       check(!quarantine || !current.kind, 'Use normal archive for a readable note.');
     }
-    if(capturing && (current || inspect(cold))) {
-      if(current && !current.needsReview && explicitRule(current.text)?.tool!==automatic.tool) {
-        fs.writeFileSync(hold(id),'conflicting choice\n',{flag:'wx',mode:0o600});
-      }
-      return {skipped:true};
-    }
-    check(capturing || reviewing || !id.startsWith('learned-'),'Review learned rules locally.');
+    if(capturing && (current || inspect(cold))) return {skipped:true};
+    check(capturing || reviewing || (!id.startsWith('learned-') && !current?.needsReview),'Review learned rules locally.');
     check(current ? current.rev === rev : op === 'save' && rev === undefined,
       'Missing note or revision mismatch. Read current note before changing it.');
     if (op==='confirm') {
@@ -506,8 +521,8 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1, s
       fs.writeFileSync(tmp, data, { flag: 'wx', mode: 0o600 });
       try { fs.renameSync(tmp, live); }
       finally { fs.rmSync(tmp, { force: true }); }
-      if(current?.needsReview) fs.unlinkSync(hold(id));
-      return { scope, id, op, rev: hash(data) };
+      if(current?.needsReview && (op==='confirm' || id.startsWith('learned-'))) fs.unlinkSync(hold(id));
+      return { scope, id, op, rev: read(home,id).rev };
     }
     const dest = op === 'restore' ? live : cold;
     check(!inspect(dest), 'Destination already exists.');
@@ -526,7 +541,7 @@ module.exports.suggestions=suggestions;
 module.exports.review=(project,args)=>run({...args,root:'.'},project,undefined,{intent:review});
 module.exports.canLearn=raw=>!!(explicitRule(raw)||withdrawal(raw));
 module.exports.rejectsChoice=raw=>!!withdrawal(raw) ||
-  /\b(?:khong (?:muon |thich |con )?(?:su )?dung|dung dung|stop using|(?:do not|don['’]t|never) (?:want to )?use|instead of|thay cho)\b/.test(fold(raw));
+  /\b(?:khong (?:muon |thich |con )?(?:su )?dung|dung dung|ngung (?:su )?dung|stop(?:ped)? using|no longer use[sd]?|(?:do not|don['’]t|never) (?:want to )?use|instead of|thay cho|except|unless|ngoai tru|tru khi|chuyen tu|switched from)\b/.test(fold(raw));
 module.exports.learn=(directory,provider,raw,writable)=>{
   const rule=explicitRule(raw)||withdrawal(raw);
   if(!rule) return;

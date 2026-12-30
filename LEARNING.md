@@ -35,7 +35,17 @@ New learned and structured choice files carry a `reviewed-format:1` header field
 
 ## Standalone integration test
 
-On Windows, run `node host-test.cjs <path-to-opencode.exe>` with the official V2.7.0 binary and repeat with `--invalid-summary`. The script installs into a disposable profile, instruments the installed copy, queues synthetic turns through the plugin API and serves fixed model responses on loopback. The real server emitted `session.compaction.ended` and queued exactly `vitest:ci` for the valid summary. An invalid template emitted `session.compaction.failed` and queued nothing. The explicit choice remained pending. Prompt IDs match context IDs in the sequential fixture. Multiple prompts admitted before one context can lose earlier observations because only the latest prompt is tracked. This test does not verify Desktop routing, real provider behavior or human authorship.
+On Windows, run `node host-test.cjs <path-to-opencode.exe>` with the official V2.7.0 binary and repeat separately with `--invalid-summary` and `--burst`. The script installs into a disposable profile, instruments the installed copy, queues synthetic turns through the plugin API and serves fixed model responses on loopback. The real server emitted `session.compaction.ended` and queued exactly `vitest:ci` for the valid summary. An invalid template emitted `session.compaction.failed` and queued nothing. The burst fixture admitted three prompts before one context and retained two distinct pending choices. This test does not verify Desktop routing or human authorship.
+
+Up to eight queued prompts are checked in order against consecutive user messages. Only IDs, digests, grant snapshots and expiry are retained before context. Private turns, overflow, ambiguous IDs and rewritten text discard the batch. A batch receives no automatic recall or save reminder. Writes are individually guarded, not a transaction. Lost events, cancellations and messages arriving during context preparation can still cause missed learning. A retry must still match the admitted text before any cached hint can be reused.
+
+Supported corrections now pause both explicit and suggestion-derived choices. A scoped exception can pause an entire project-wide rule. Each new hold gets a distinct revision so an earlier review cannot approve a subsequent hold. The regression matrix checks ten corrections per tool and scope on suggestion-derived notes. More complex exceptions may suppress only the current hint; manually review the stored rule before relying on later recall.
+
+## Small provider and cost probes
+
+In separate stateless calls through the running OpenCode server, Deploy DeepSeek returned `pnpm` with the synthetic approved hint and `UNKNOWN` with the hint removed. Copilot Auto was unavailable through that endpoint. This probes response behavior only; the research plugin was not installed into the live Desktop profile.
+
+For 100 synthetic context calls cycling through two CI package manager questions, a Linux question and two unrelated requests, 40 hint strings added an estimated 2,520 tokens using `o200k_base` (63 each). This excludes request framing, provider caching, chat history and output. It is neither a billing figure nor an estimate of savings. No tokenizer dependency is required at runtime.
 
 ## Passive suggestions and review
 

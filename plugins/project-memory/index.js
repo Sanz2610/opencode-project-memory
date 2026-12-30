@@ -17,6 +17,8 @@ function optOut(text) {
   if (skip.test(normalized)) return true;
   // Preserve the distinction between dùng (use) and đừng (don't) before accent folding.
   const plain = fold(normalized.replace(/dùng/gu,'use').replace(/đừng/gu,'negate'));
+  if (/\b(?:negate|khong|ko|dung(?! luu tru\b))(?: \w+){0,8} (?:nho|luu|ghi lai|ghi nho)\b/.test(plain) ||
+      /\b(?:do not|don['’]?t|never)(?: \w+){0,5} (?:log|record|retain|capture|keep|save|remember|store)\b/.test(plain)) return true;
   return /\b(?:negate|khong|ko|k|dung(?! luu tru\b))(?: (?:co|can|phai|nen|duoc|muon|cho)){0,4} (?:luu|ghi nho|nho lai|(?:use|dung|su dung|su use|doc|nap) (?:bo nho|ghi chu|memory))\b/.test(plain) ||
     /\b(?:(?:don['’]?t|do not|never|please not) (?:save|store|remember|memorize|(?:use|read|load) (?:(?:this|that|the|my|project) ){0,3}memory)|forget (?:this|that|it)|no memory)\b/.test(plain);
 }
@@ -73,6 +75,7 @@ export async function setup(ctx) {
   const pending = new Map();
   const observations = new Map();
   const awaiting = new Map();
+  const compactions = new Map();
   const controller = new AbortController();
   const hintsCache = new Map();
   const verified = new Map();
@@ -189,7 +192,7 @@ export async function setup(ctx) {
             }
           } catch { warn('learn'); state.handled=true; state.save=true; }
         }
-        state.hint = state.save ? undefined : lookup(root,drafts,query,e.sessionID,hintsCache,warn,provider);
+        state.hint = state.save || notes.rejectsChoice(part.text) ? undefined : lookup(root,drafts,query,e.sessionID,hintsCache,warn,provider);
         state.resolved = true;
       }
       state.authorized=true;
@@ -203,10 +206,15 @@ export async function setup(ctx) {
     } catch { warn('context'); }
   });
   await ctx.session.hook('compaction',async e=>{
+    // No correlation ID links this hook to the terminal event. Invalidate
+    // every overlapping batch, including one still awaiting session checks.
+    const prior=compactions.get(e.sessionID);
+    const token={count:(prior?.count||0)+1};
+    put(compactions,e.sessionID,token);
     awaiting.delete(e.sessionID);
     const batch=observations.get(e.sessionID);
-    if (!batch) return;
     observations.delete(e.sessionID);
+    if (!batch || prior) return;
     try {
       const provider=batch.provider;
       if(e.model?.providerID!==provider || !access(home,provider).suggest ||
@@ -228,7 +236,8 @@ export async function setup(ctx) {
         groups.add(group);
       }
       const codes=[...matched].filter(([code,ids])=>ids.size>=2 && !ambiguous.has(notes.choiceGroup(code))).map(([code])=>code);
-      if(codes.length && !stopped) put(awaiting,e.sessionID,{provider,codes,expires:Date.now()+300000});
+      if(codes.length && !stopped && compactions.get(e.sessionID)===token)
+        put(awaiting,e.sessionID,{token,provider,codes,expires:Date.now()+300000});
     } catch { warn('suggestions'); }
   });
   // A speculative summary may never be applied. Only commit pending codes on
@@ -241,11 +250,13 @@ export async function setup(ctx) {
       if(!id || !types.includes(event.type)) continue;
       const batch=awaiting.get(id);
       awaiting.delete(id);
+      const token=compactions.get(id);
+      if(event.type==='session.deleted' || !token || --token.count<=0) compactions.delete(id);
       if(event.type==='session.deleted') {
         observations.delete(id); pending.delete(id); verified.delete(id);
         continue;
       }
-      if(!batch || event.type!=='session.compaction.ended' || batch.expires<Date.now() ||
+      if(!batch || batch.token!==token || token.count!==0 || event.type!=='session.compaction.ended' || batch.expires<Date.now() ||
           event.data.model?.providerID!==batch.provider || !event.location?.directory) continue;
       try {
         if(path.relative(root,fs.realpathSync(event.location.directory))!=='' ||
@@ -270,7 +281,7 @@ export async function setup(ctx) {
     } catch { warn('draft'); }
   });
   if(ctx.event?.subscribe) void listen().catch(()=>{if(!stopped) warn('events');});
-  return ()=>{ stopped=true; controller.abort(); pending.clear(); observations.clear(); awaiting.clear(); verified.clear(); seen.clear(); hintsCache.clear(); };
+  return ()=>{ stopped=true; controller.abort(); pending.clear(); observations.clear(); awaiting.clear(); compactions.clear(); verified.clear(); seen.clear(); hintsCache.clear(); };
 }
 
 export default {id:'local-project-memory',setup};

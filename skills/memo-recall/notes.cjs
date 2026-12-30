@@ -123,7 +123,8 @@ function isPrivate(value) {
   const grouped=/\b(?:otp|pin|passcode|verification code|ma xac thuc|ma otp)\D{0,12}\d(?:[ -]?\d){3,7}\b|\b(?:lien he|phone|tel|so dien thoai|sdt)\D{0,12}\+?\d(?:[ .-]?\d){8,14}\b/;
   const fields=/<\/?private\b|(?:password|passwd|mat khau|api[-_ ]?key|(?:access[_ -]?)?token|secret|authorization|cookie|session[_ -]?id)\s*(?:[:=]|\bis\b|la\b)\s*\S|\b\d(?:[ -]?\d){12,18}\b/;
   const plain=fold(clean);
-  return sensitive.test(clean) || extra.test(clean) || personal.test(plain) || grouped.test(plain) || fields.test(plain);
+  const cloud=/\b(?:aws[_ -]?(?:secret[_ -]?access[_ -]?key|access[_ -]?key[_ -]?id|session[_ -]?token)|secret[_ -]?access[_ -]?key|client[_ -]?secret|private[_ -]?key)["']?\s*[:=]/;
+  return sensitive.test(clean) || extra.test(clean) || personal.test(plain) || grouped.test(plain) || fields.test(plain) || cloud.test(plain);
 }
 
 function inspect(p) {
@@ -195,7 +196,7 @@ function explicitRule(raw) {
 // A cancellation can suspend a learned choice, never create or replace one.
 function withdrawal(raw) {
   if(typeof raw!=='string' || raw.length>128 || /[\p{Cc}\p{Cf}]/u.test(raw)) return;
-  const m=/^(?:(?:từ nay |từ giờ )?(?:không dùng|đừng dùng|bỏ)|stop using|do not use|don't use|never use) ([a-z]+)(?: (?:cho|trong|for|in|on) (ci|frontend|backend|windows|linux))?(?: nữa| anymore)?[.!]?$/u.exec(raw.normalize('NFC').trim().toLowerCase());
+  const m=/^(?:(?:từ nay |từ giờ |tôi |tui |mình )?(?:không (?:(?:muốn|thích) )?(?:sử dụng|dùng)|đừng dùng|bỏ)|stop using|(?:i |we )?(?:do not|don['’]t|never) (?:want to )?use) ([a-z]+)(?: (?:cho|trong|for|in|on) (ci|frontend|backend|windows|linux))?(?: nữa| anymore)?[.!…]*$/u.exec(raw.normalize('NFC').trim().toLowerCase());
   if(!m) return;
   const rule=explicitRule(`always use ${m[1]}${m[2]?' for '+m[2]:''}`);
   if(rule) return {...rule,retract:true,scope:m[2]};
@@ -505,6 +506,8 @@ module.exports.choiceGroup=code=>Object.keys(choices).find(group=>choices[group]
 module.exports.suggestions=suggestions;
 module.exports.review=(project,args)=>run({...args,root:'.'},project,undefined,{intent:review});
 module.exports.canLearn=raw=>!!(explicitRule(raw)||withdrawal(raw));
+module.exports.rejectsChoice=raw=>!!withdrawal(raw) ||
+  /\b(?:khong (?:muon |thich |con )?(?:su )?dung|dung dung|stop using|(?:do not|don['’]t|never) (?:want to )?use|instead of|thay cho)\b/.test(fold(raw));
 module.exports.learn=(directory,provider,raw,writable)=>{
   const rule=explicitRule(raw)||withdrawal(raw);
   if(!rule) return;

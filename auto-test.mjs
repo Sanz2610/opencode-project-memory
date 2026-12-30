@@ -60,6 +60,8 @@ try {
   process.chdir(root);
   const accessFile=policyFile();
   const syntheticPrivate=[
+    'SQLite AWS_SECRET_ACCESS_KEY=fixtureOnlyNotAnActualCredential',
+    'SQLite aws_secret_access_key: dummy',
     'SQLite email user@example.invalid','SQLite password = fictional','SQLite OTP 123456',
     'SQLite mã xác thực 654321','SQLite số máy 090 123 4567','SQLite giữ kín nội dung này',
     'SQLite strictly confidential','SQLite api_key：dummy','SQLite Bearer dummy-value',
@@ -71,8 +73,13 @@ try {
   ];
   for(const q of syntheticPrivate) {
     assert.equal(notes.isPrivate(q),true,q);
+    assert.throws(()=>notes({op:'save',id:'private-fixture',kind:'decision',text:q}),
+      q.includes('\u200b') ? /Expected one line/ : /sensitive/);
     assert.deepEqual(await turn(q),request('main',q));
   }
+  const naturalOptOut=['Đừng nhớ nội dung này về SQLite','Tôi không muốn nội dung này được lưu lại: SQLite',
+    "Don't record this SQLite change",'Please do not log this SQLite example'];
+  for(const q of naturalOptOut) assert.deepEqual(await turn(q),request('main',q));
   for(const q of ['SQLite password reset flow','SQLite token budget','SQLite email validation','SQLite API key rotation']) {
     assert.equal(notes.isPrivate(q),false,q);
     assert.match(JSON.stringify(await turn(q)),/Dùng SQLite/);
@@ -129,6 +136,14 @@ try {
   await finish();
   assert.deepEqual(queue(),[]);
   fs.writeFileSync(accessFile,JSON.stringify(passive));
+  for(const reversed of [false,true]) {
+    await compact([await observe('A1'),await observe('A2')]);
+    const changed='This project uses pytest for backend.';
+    await compact([await observe('B1',changed),await observe('B2',changed)]);
+    await finish(reversed?'session.compaction.failed':'session.compaction.ended');
+    await finish(reversed?'session.compaction.ended':'session.compaction.failed');
+    assert.deepEqual(queue(),[]);
+  }
   const pair=[await observe('ten'),await observe('eleven','Dự án này dùng vitest cho CI.')];
   await compact(pair);
   assert.deepEqual(queue(),[]);
@@ -212,6 +227,13 @@ try {
     assert.doesNotMatch(JSON.stringify(await turn(q,'later')),/learned-package-manager-ci/);
   }
   const oldRevision=readChoice().rev;
+  fs.writeFileSync(accessFile,JSON.stringify({...learningPolicy,learn:[]}));
+  for(const q of ['Tôi không muốn dùng pnpm cho CI nữa, kiểm tra lại nhé',
+    "I don't want to use pnpm for CI anymore. Check the config."]) {
+    assert.doesNotMatch(JSON.stringify(await turn(q,'later')),/learned-package-manager-ci/);
+    assert.equal(readChoice().rev,oldRevision);
+  }
+  learn();
   const approved=fs.readFileSync(learned,'utf8');
   const inflight=await turn('Fix pnpm for CI','inflight');
   await turn('From now on use yarn for CI');
@@ -225,8 +247,9 @@ try {
   }
   approve(readChoice().rev);
   assert.match(JSON.stringify(await turn('Fix pnpm for CI','later')),/learned-package-manager-ci/);
-  for(const change of ['Stop using pnpm for CI','Từ nay không dùng pnpm nữa']) {
-    await turn(change);
+  for(const change of ['Stop using pnpm for CI','Từ nay không dùng pnpm nữa',
+    'Tôi không muốn dùng pnpm cho CI','Không thích dùng pnpm cho CI',"I don't want to use pnpm anymore"]) {
+    assert.doesNotMatch(JSON.stringify(await turn(change)),/learned-package-manager-ci/);
     assert.equal(readChoice().needsReview,true);
     assert.doesNotMatch(JSON.stringify(await turn('Fix pnpm for CI','later')),/learned-package-manager-ci/);
     approve(readChoice().rev);
@@ -328,7 +351,7 @@ try {
   assert.equal(ask.messages[0].content.length,1);
   assert.ok(!fs.existsSync(folder));
   for (const f of ['app.js','.env','credentials.json','secret.js']) fs.writeFileSync(path.join(root,f),'dummy-body');
-  for(const q of syntheticPrivate) {
+  for(const q of [...syntheticPrivate,...naturalOptOut]) {
     await turn(q);
     await hooks['execute.after']({status:'completed',sessionID:'main',id:'private-auto',result:resultFor('app.js')});
     assert.ok(!fs.existsSync(folder));

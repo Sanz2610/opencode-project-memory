@@ -18,10 +18,12 @@ async function test() {
   fs.mkdirSync(root);
   let folder=root,providerId='alpha',server='local',panel,command,job,version=0,calls=0,reroute;
   const editors=[];
+  let active=null,tab='closed';
+  const opened=[];
   const services={
     Servers:{Current:()=>server},
-    Sessions:{RoutedChanged:{Connect:fn=>reroute=fn}},
-    Layout:{OpenPanel:id=>assert.equal(id,'memory')},
+    Sessions:{Routed:()=>active,RoutedChanged:{Connect:fn=>reroute=fn}},
+    Layout:{PanelState:()=>tab,OpenPanel:(id,opts)=>{assert.equal(id,'memory');if(opts)opened.push({...opts});}},
     Composer:{Active:()=>true,Directory:()=>folder,Model:()=>({providerId})},
     Process:{RunAsync:async spec=>{
       calls++;
@@ -44,7 +46,7 @@ async function test() {
     },
     AddCommand:c=>command=c,AddPanel:p=>panel=p,
   };
-  const ui={col:(_,items)=>items,row:(_,items)=>items,button:b=>b,text:text=>({text}),field:()=>({})};
+  const ui={col:(_,items)=>items,row:(_,items)=>items,button:b=>b,text:text=>({text}),field:props=>({field:props})};
   const sandbox={module:{},task:{spawn:fn=>job=fn()},require:id=>{
     if(id==='@opencode/ui')return ui;
     assert.equal(id,'@opencode/plugin');
@@ -72,9 +74,8 @@ async function test() {
     await job;
   };
   await focus(true);
-  assert.ok(button('Load settings'));
-  assert.equal(calls,0);
-  await focus();
+  assert.ok(!button('Load settings'));
+  assert.equal(calls,1);
   assert.ok(!button('Browse notes'));
   assert.ok(!button('100'));
   assert.ok(!button('Lock all'));
@@ -95,16 +96,22 @@ async function test() {
   assert.ok(!button('Trust current provider'));
   await click('Settings');
   assert.ok(button('Remove beta'));
+  await click('Enable learning');
+  assert.ok(button('Hide settings') && button('Enable suggestions'));
+  await click('Cancel');
+  assert.ok(button('Enable learning'));
   await confirm('Enable learning');
-  await click('Settings');
+  assert.ok(button('Hide settings'));
+  await click('Refresh');
+  assert.ok(button('Hide settings'));
   assert.ok(button('Stop learning'));
   await confirm('Remove beta');
   await confirm('Trust current provider');
-  await click('Settings');
+  assert.ok(button('Hide settings'));
   assert.ok(button('Enable learning'));
   await confirm('200');
   assert.ok(shows('limit 200'));
-  await click('Settings');
+  assert.ok(button('Hide settings'));
   assert.ok(button('Remove beta'));
   const invoke=payload=>JSON.parse(execFileSync(process.execPath,[path.join(dest,'skills/memo-recall/panel.cjs')],
     {env,cwd:tmp,input:JSON.stringify({directory:root,...payload}),encoding:'utf8'}));
@@ -117,7 +124,9 @@ async function test() {
   assert.ok(invoke({project:status.project,action:'trust',provider:'other',policy:null}).error);
   assert.ok(invoke({project:tmp,action:'manual',policy:status.policy}).error);
   await confirm('Enable suggestions');
+  assert.ok(button('Stop suggestions'));
   await confirm('Enable local review');
+  assert.ok(button('Disable local review'));
   assert.equal(invoke({action:'status'}).policy.manual,false);
   await click('Suggestions');
   assert.ok(shows('No pending'));
@@ -148,10 +157,18 @@ async function test() {
   assert.ok(!shows('canary'));
   await click('Load settings');
   await click('Browse notes');
-  await click('sample-rule');
   await click('Edit');
-  editors[1].SetText('Updated canary.');
-  await confirm('Save');
+  assert.equal(editors[1].Text(),'Dữ liệu canary.');
+  const field=draw().find(el=>el.field?.editor===editors[1]).field;
+  assert.ok(field.multiline && field.minH>=180 && field.w==='full');
+  editors[1].SetText('x'.repeat(421));
+  assert.ok(button('Save').disabled);
+  editors[1].SetText('Updated\r\ncanary.');
+  assert.ok(!button('Save').disabled);
+  await click('Save');
+  assert.ok(shows('Updated canary.'));
+  await click('Confirm');
+  assert.ok(shows('Saved · sample-rule'));
   await click('sample-rule');
   assert.ok(shows('Updated canary.'));
   await confirm('Reconfirm');
@@ -235,10 +252,32 @@ async function test() {
   assert.ok(button('Reconfirm'));
   await confirm('Archive');
   await click('Dashboard');
-  await click('Settings');
+  assert.ok(button('Hide settings'));
   await confirm('Enable manual access');
   assert.equal(invoke({action:'status'}).policy.manual,true);
+  const route=async (id,opts={})=>{
+    job=null;
+    active={id,directory:root,serverId:'local',...opts};
+    reroute(active);
+    await job;
+  };
+  await route('configured');
+  assert.deepEqual(opened,[{sessionId:'configured',background:true,mode:'append'}]);
+  assert.deepEqual(invoke({action:'available'}),{available:true});
+  await route('configured');
+  await route('child',{parentId:'configured'});
+  await route('remote',{serverId:'remote'});
+  await route('empty',{directory:tmp});
+  tab='listed';await route('listed');tab='closed';
+  const delayed=route('switch-during-load');
+  active={id:'another',directory:root,serverId:'local'};
+  await delayed;
+  assert.equal(opened.length,1);
+  active=null;
+  await focus(true);
+  assert.ok(button('Settings'));
   await confirm('Lock all');
+  assert.deepEqual(invoke({action:'available'}),{available:false});
   assert.ok(!shows('Notes · 1 / 200'));
   assert.ok(!button('Browse notes'));
   assert.ok(!button('Remove beta'));

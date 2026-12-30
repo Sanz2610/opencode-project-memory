@@ -8,6 +8,8 @@ Version 1.6 recalls relevant Markdown notes and recent edits. Optional [learning
 
 Open **Project Memory** in a local session. Check the project folder and provider before choosing **Trust current provider**. Recalled information can reach that provider. Provider IDs do not verify endpoints.
 
+On supported Desktop versions the panel opens as a background tab for local sessions in folders with grants. Settings stay open across changes. Use **Browse notes → Edit** to edit a regular note. The editor wraps long text and previews line breaks as spaces before saving.
+
 **Keep Manual access off by default.** Use **Enable local review** for dashboard editing. Manual access enables skills and CLI under **all providers** in the folder. **Lock all** revokes grants and preserves notes.
 
 Under **Settings**, enable learning or suggestions separately for each trusted provider. Review drafts in **Browse notes** and repeated observations in **Suggestions**. Approved notes may reach every trusted provider in this project. Check important decisions against the project files.

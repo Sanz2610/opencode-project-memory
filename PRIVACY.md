@@ -1,6 +1,6 @@
 # Privacy and data flow
 
-This describes **v1.6.0**. Local storage does not guarantee local inference. When you use a hosted model, assume it can receive recalled information.
+This describes **v1.6.1**. Local storage does not guarantee local inference. When you use a hosted model, assume it can receive recalled information.
 
 | Path | Data that may reach the model |
 | --- | --- |
@@ -14,6 +14,8 @@ The automatic hook adds context to outgoing model requests. It does not rewrite 
 The plugin does not run a separate background model or send its own analytics. It has **no per-note disclosure permissions or encrypted vault**. A provider ID is a configuration label, not proof of the endpoint or model. Verify project overrides, proxies, gateways and routing before granting access.
 
 ## Project grants
+
+When a local session opens, the Desktop panel can ask the local helper whether the folder already has grants. This check returns a boolean, reads no note bodies and sends no model request. Where supported, a background tab is added once per eligible session per window. Focusing a restored tab refreshes its local status. Closing a tab does not revoke grants.
 
 The plugin can send an authorized automatic recall provider a short status notice indicating that a related choice is pending or paused, or that a draft was created. The notice omits the stored content, tool names and IDs. A local hold file can also contain the proposed tool code and a fingerprint of the previous note revision. Accepting a proposal replaces the original note. Activity in other tools, including independent history searches, is outside this plugin's control.
 

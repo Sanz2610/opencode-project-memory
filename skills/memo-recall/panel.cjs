@@ -11,7 +11,12 @@ function dispatch(request) {
   const local=s=>typeof s==='string' && /^[a-z]:[\\/]/i.test(s) && !/[\p{Cc}\p{Cf}]/u.test(s);
   if (!local(directory)) throw Error('Local folder required.');
   const {home,project}=notes.inProject(directory,{op:'where'});
-  if (!local(project) || (action!=='status' && expected!==project)) throw Error('Project changed.');
+  if (!local(project)) throw Error('Project changed.');
+  if (action==='available') {
+    const grants=access.read(home);
+    return {available:!!(grants?.manual || grants?.review || grants?.providers.length)};
+  }
+  if (action!=='status' && expected!==project) throw Error('Project changed.');
   const dirs=[home,path.join(os.homedir(),'.config','opencode')];
   const flag=name=>dirs.some(dir=>fs.existsSync(path.join(dir,name)));
   function status() {

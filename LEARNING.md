@@ -21,6 +21,12 @@ The last case shows that pending status alone did not guarantee promotion in thi
 
 ## Local experiment
 
+### Desktop Beta 2
+
+On eligible single prompts, the context hook supplies a short system notice when a draft was created, a choice was paused or a related choice awaits review. It distinguishes manual tools from automatic recall and discourages duplicate saves and history searches. The notice contains no note text, IDs or proposed tools. It can reveal that a related draft or conflict exists to an authorized recall provider. It does not control the model or other plugins. The CLI fixture verifies notices on outgoing requests; their effect on real tool selection and latency still needs Desktop observation.
+
+A supported same-scope change to a `learned-` decision stores a proposed tool code and the previous note revision alongside the local hold identifier. Only review can accept it. The dashboard offers separate confirmation for keeping the current choice or approving the replacement. Acceptance replaces the old Markdown body with a standardized decision and does not keep a separate history. Legacy holds, withdrawals, exceptions, project-wide holds triggered by a scoped change and `choice-` notes do not infer a replacement. A Beta 1 hold can receive a proposal from a new explicit correction. No transcript is backfilled.
+
 For a new, eligible tool choice, **Browse notes → Approve rule** displays the complete normalized decision and its sharing scope before one explicit approval. The old detail flow remains available. Only pending, valid, non-conflicting learned rules get the shortcut. The helper verifies the displayed text and revision, then checks permissions, revision and related active notes under the write lock. Paused rules require the full detail flow. There is no bulk or automatic approval. This reduces the simulated dashboard path from four clicks to two; an actual Desktop usability test is still needed.
 
 Run `node isolation-test.cjs` first. The Node suites share `test-profile.cjs`, which creates a unique temporary profile and verifies its ownership marker before recursive cleanup. Worker processes validate the inherited profile. Installation targets in test mode must stay below the owned root. Ad hoc probes go through `node test-profile.cjs` on stdin. The child receives an allowlisted environment and Node filesystem permissions for the source tree (read) and the temporary profile (read/write). This does not isolate arbitrary scripts launched outside the helper. See [testing instructions](AGENTS.md).

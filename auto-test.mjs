@@ -233,11 +233,17 @@ try {
   await hooks.context(altered);
   assert.ok(!fs.existsSync(learned));
   const saveEvent=await turn(rule);
-  assert.equal(saveEvent.system.length,0);
+  assert.equal(saveEvent.system.length,1);
+  assert.match(saveEvent.system[0].text,/draft was created.*Manual tools are off/);
   assert.throws(()=>notes({op:'list'}),/locked/);
   const originalLearned=fs.readFileSync(learned,'utf8');
   assert.match(originalLearned,/pnpm/);
   await hooks.context(saveEvent);
+  assert.equal(saveEvent.system.length,1);
+  const pendingQuestion=await turn('Dùng trình quản lý gói nào cho CI?','pending-question');
+  assert.match(pendingQuestion.system[0].text,/awaits approval/);
+  assert.doesNotMatch(JSON.stringify(pendingQuestion),/pnpm|yarn|learned-/i);
+  assert.equal((await turn('Which package manager for frontend?','other-scope')).system.length,0);
   const learnedID='learned-package-manager-ci';
   const readChoice=()=>notes.review(root,{op:'get',id:learnedID});
   const approve=rev=>notes.review(root,{op:'confirm',id:learnedID,rev});
@@ -248,6 +254,9 @@ try {
   assert.throws(()=>notes({op:'confirm',id:learnedID,rev:readChoice().rev}),/locally/);
   learn();
   approve(readChoice().rev);
+  await hooks.context(pendingQuestion);
+  assert.equal(pendingQuestion.system.length,0);
+  assert.match(JSON.stringify(pendingQuestion),/learned-package-manager-ci/);
   for(const q of ['Dùng trình quản lý gói nào cho CI?','Which package manager for CI?','Sửa pnpm cho CI']) {
     assert.match(JSON.stringify(await turn(q,'later')),/learned-package-manager-ci/);
   }
@@ -280,14 +289,18 @@ try {
   learn();
   const approved=fs.readFileSync(learned,'utf8');
   const inflight=await turn('Fix pnpm for CI','inflight');
-  await turn('From now on use yarn for CI');
+  const correction=await turn('From now on use yarn for CI');
+  assert.match(correction.system[0].text,/conflicting rule was paused/);
+  assert.equal(readChoice().replacement,'yarn');
   await hooks.context(inflight);
   assert.doesNotMatch(JSON.stringify(inflight),/learned-package-manager-ci/);
   assert.equal(fs.readFileSync(learned,'utf8'),approved);
   assert.equal(readChoice().needsReview,true);
   assert.throws(()=>approve(oldRevision),/revision/);
   for(const id of ['later','new-session']) {
-    assert.doesNotMatch(JSON.stringify(await turn('Which package manager for CI?',id)),/learned-package-manager-ci/);
+    const paused=await turn('Which package manager for CI?',id);
+    assert.match(paused.system[0].text,/paused due to conflict/);
+    assert.doesNotMatch(JSON.stringify(paused),/pnpm|yarn|learned-package-manager-ci/i);
   }
   approve(readChoice().rev);
   assert.match(JSON.stringify(await turn('Fix pnpm for CI','later')),/learned-package-manager-ci/);
@@ -304,6 +317,20 @@ try {
     assert.doesNotMatch(JSON.stringify(await turn('Fix pnpm for CI','later')),/learned-package-manager-ci/);
     approve(readChoice().rev);
   }
+  await turn('CI giờ chuyển sang Yarn thay cho pnpm rồi ông.');
+  const proposed=readChoice();
+  assert.equal(proposed.proposal,'Always use yarn for ci.');
+  const replace=(rev,replacement)=>notes.review(root,{op:'confirm',id:learnedID,rev,replacement});
+  assert.throws(()=>replace(proposed.rev,'npm'),/revision/);
+  await turn('Always use pnpm for CI except on Windows.');
+  assert.equal(readChoice().proposal,undefined);
+  assert.throws(()=>replace(proposed.rev,'yarn'),/revision/);
+  await turn('CI giờ chuyển sang Yarn thay cho pnpm rồi ông.');
+  replace(readChoice().rev,'yarn');
+  assert.ok(readChoice().confirmed);
+  const afterAccept=JSON.stringify(await turn('Dùng trình quản lý gói nào cho CI?','after-accept'));
+  assert.match(afterAccept,/Always use yarn/);
+  assert.doesNotMatch(afterAccept,/pnpm/);
   fs.unlinkSync(learned);
   await turn('From now on use pnpm for CI');
   assert.match(fs.readFileSync(learned,'utf8'),/pnpm/);

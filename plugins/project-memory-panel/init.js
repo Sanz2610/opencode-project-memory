@@ -120,7 +120,7 @@ module.exports = plugin.defineWindow((ctx) => {
           s.pending = { text, action, args }
           changed.Fire()
         }
-        const pages = [title("Project Memory · 1.6 Beta 1"), sub(data ? data.project : route.directory)]
+        const pages = [title("Project Memory · 1.6 Beta 2"), sub(data ? data.project : route.directory)]
         const refresh = button(data || s.error ? "Refresh" : "Load settings", () => run("status"), data ? "ghost" : "primary")
         if (s.busy) pages.push(sub("Working locally…"))
         else if (!data) {
@@ -178,10 +178,13 @@ module.exports = plugin.defineWindow((ctx) => {
               s.edit = { ...n }
               changed.Fire()
             }))
-            if (n.kind !== "checkpoint") actions.push(button(pendingRule ? "Approve" : "Reconfirm", () => ask("Confirm this rule still applies and may be recalled by trusted providers?", "confirm", target)))
+            if (n.kind !== "checkpoint") actions.push(button(n.proposal ? "Keep " + n.previous : pendingRule ? "Approve" : "Reconfirm", () => ask("Confirm this rule for trusted providers? " + n.text, "confirm", target)))
             actions.push(button("Archive", () => ask("Archive " + n.id + "?", "archive", target)))
           }
           if (pendingRule) pages.push(sub(n.needsReview ? "Conflicting instruction detected. The old rule below is paused. Edit or archive it if superseded." : "Pending approval · excluded from recall."))
+          if (!data.archived && n.proposal) pages.push(card([title("Proposed change"),ui.text(n.proposal,{wrap:true}),
+            button("Accept " + n.replacement, () => ask("Replace the paused decision and approve this rule for all trusted providers? " + n.proposal,
+              "acceptReplacement", {...target,replacement:n.replacement}), "primary")]))
           pages.push(card([title(n.id), sub(n.kind + " · " + n.date), ui.text(n.text, { wrap: true }), row(actions)]))
         } else if (data.list) {
           const list = data.list

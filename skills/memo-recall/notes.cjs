@@ -223,7 +223,7 @@ function withdrawal(raw) {
     const [,scope,nextVI,oldVI,nextEN,oldEN]=changed;
     const old=oldVI||oldEN,next=nextVI||nextEN;
     const rule=explicitRule(`always use ${old} for ${scope}`);
-    if(rule && old!==next && choices[rule.group].includes(next)) return {...rule,retract:true,scope};
+    if(rule && old!==next && choices[rule.group].includes(next)) return {...rule,retract:true,scope,replacement:next};
     return;
   }
   const m=/^(?:(?:từ nay |từ giờ |tôi |tui |mình )?(?:không (?:(?:muốn|thích) )?(?:sử dụng|dùng)|đừng dùng|bỏ)|stop using|(?:i |we )?(?:do not|don['’]t|never) (?:want to )?use) ([a-z]+)(?: (?:cho|trong|for|in|on) (ci|frontend|backend|windows|linux))?(?: nữa| anymore)?[.!…]*$/u.exec(raw.normalize('NFC').trim().toLowerCase());
@@ -284,7 +284,7 @@ function suggestions(home,provider,action,items=[],writable) {
     try {fs.renameSync(tmp,file);} finally {fs.rmSync(tmp,{force:true});}
   });
 }
-function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1, suggestionCode,
+function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1, suggestionCode, replacement,
   archived = false, mode = 'brief', quarantine = false } = {}, directory = process.cwd(), hintsCache, automatic) {
   const cwd = fs.realpathSync(directory);
   check(typeof root === 'string' && !path.isAbsolute(root) && !root.includes(':'),
@@ -307,7 +307,8 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1, s
   const rights=require('./access.cjs')(home,automatic?.provider);
   const capturing=automatic?.intent===learning;
   const reviewing=automatic?.intent===review;
-  check(capturing ? rights.learn : reviewing ? rights.review : automatic ? rights.auto : rights.manual, 'Project memory locked. Check dashboard permissions.');
+  check(capturing ? rights.learn : reviewing ? rights.review : automatic ? rights.auto : rights.manual,
+    automatic ? 'Project memory locked. Check dashboard permissions.' : 'Manual access locked by preference. Automatic recall is separate. Do not request broader access or retry.');
   if (op === 'where') return { project, home };
   const limit=mode==='hints' ? capacity(home) : undefined;
   function file(dir, name) {
@@ -323,7 +324,18 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1, s
     if(marker) {
       check(marker.isFile() && marker.nlink===1 && marker.size<=100,'Invalid review marker.');
       const generation=fs.readFileSync(hold(name),'utf8');
-      return {...note,confirmed:false,needsReview:true,rev:hash(note.rev+':held:'+generation)};
+      const held={...note,confirmed:false,needsReview:true,rev:hash(note.rev+':held:'+generation)};
+      if(reviewing && !metadataOnly && name.startsWith('learned-')) {
+        const rule=explicitRule(note.text);
+        const proposal=/^[a-f0-9-]{36}:([a-f0-9]{24}):([a-z]+)$/.exec(generation);
+        const next=proposal?.[1]===note.rev?proposal[2]:undefined;
+        if(rule?.id===name && next && choices[rule.group].includes(next) && next!==rule.tool) {
+          held.previous=rule.tool;
+          held.replacement=next;
+          held.proposal=`Always use ${next}${rule.scope?' for '+rule.scope:''}.`;
+        }
+      }
+      return held;
     }
     return note;
   }
@@ -399,6 +411,7 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1, s
     const partial = [];
     const issues = [];
     let skipped = 0;
+    let reviewStatus;
     for (const n of op === 'list' ? all.slice((page - 1) * 8, page * 8) : all) {
       let note;
       try { note = read(folder, n.slice(0, -3)); }
@@ -422,7 +435,18 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1, s
         rows.push(meta);
         continue;
       }
-      if (pendingRule(note)) continue;
+      if (pendingRule(note)) {
+        if(automatic?.provider && mode==='hints') {
+          const group=note.id.startsWith('learned-') ? explicitRule(body)?.group : module.exports.choiceGroup(observation(body)||'');
+          const scope=note.id.split('-').at(-1);
+          if(group && (scope==='project'||terms.includes(scope)) &&
+             (group.split('-').every(t=>terms.includes(t)) || choices[group].some(t=>terms.includes(t)))) {
+            if(note.needsReview) reviewStatus='paused';
+            else reviewStatus??='pending';
+          }
+        }
+        continue;
+      }
       if (mode==='hints') {rows.push(note); continue;}
       const tokens = new Set(words(`${note.id} ${note.kind} ${body}`));
       const score = terms.length ? terms.filter(t => tokens.has(t)).length : Number(note.id === 'checkpoint');
@@ -430,7 +454,7 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1, s
       else if (terms.some(t => [...tokens].some(w => prefix(t,w)))) partial.push({...note,score:0});
     }
     if (op === 'list') return { scope, total: all.length, skipped, notes: rows, issues };
-    if (mode==='hints') return {scope, skipped, notes:selectHints(rows,terms)};
+    if (mode==='hints') return {scope, skipped, notes:selectHints(rows,terms),...(reviewStatus?{reviewStatus}:{})};
     const fallback = !rows.length && partial.length > 0;
     if (fallback) rows.push(...partial);
     const key = q.trim().toLowerCase();
@@ -470,12 +494,21 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1, s
           const existing=read(home,target);
           const tool=target.startsWith('learned-')?explicitRule(existing.text)?.tool:observation(existing.text)?.split(':')[0];
           if(!tool || !choices[automatic.group].includes(tool)) continue;
-          if(!automatic.exception && (automatic.retract ? tool!==automatic.tool : tool===automatic.tool)) continue;
+          if(!automatic.exception && (automatic.retract ? tool!==automatic.tool : tool===automatic.tool)) {
+            if(!existing.needsReview) continue;
+          }
           conflict=true;
-          if(!existing.needsReview) fs.writeFileSync(hold(target),randomUUID(),{flag:'wx',mode:0o600});
+          // Only a same-scope, explicit replacement can be accepted. A new
+          // withdrawal, exception or ambiguous correction clears any proposal.
+          const next=automatic.retract?automatic.replacement:automatic.tool;
+          const propose=target===id && tool!==next && !automatic.exception && choices[automatic.group].includes(next);
+          const data=randomUUID()+(propose?':'+readFile(home,target).rev+':'+next:'');
+          const tmp=path.join(home,randomUUID()+'.tmp');
+          fs.writeFileSync(tmp,data,{flag:'wx',mode:0o600});
+          try {fs.renameSync(tmp,hold(target));} finally {fs.rmSync(tmp,{force:true});}
         }
       }
-      if(automatic.retract || conflict) return {skipped:true};
+      if(automatic.retract || conflict) return {skipped:true,paused:conflict};
     }
     if(reviewing && op==='save' && suggestionCode) {
       check(suggestion(suggestionCode) && !related(module.exports.choiceGroup(suggestionCode)), 'Possible conflict. Review existing notes first.');
@@ -498,6 +531,10 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1, s
     if (op==='confirm') {
       check(current.kind!=='checkpoint' && text===undefined && kind===undefined, 'Confirm only an unchanged durable note.');
       ({kind,text}=current);
+      if(replacement!==undefined) {
+        check(reviewing && current.needsReview && current.proposal && replacement===current.replacement,'Proposal revision mismatch.');
+        text=current.proposal;
+      }
     }
     if (op==='restore') ({kind,text}=current);
     if(op==='confirm' && reviewing && id.startsWith('learned-') && !current.confirmed) {
@@ -564,10 +601,11 @@ module.exports.hasChoiceTerm=term=>choiceTerms.has(term);
 module.exports.rejectsChoice=raw=>!!withdrawal(raw) ||
   /\b(?:thay vi|switch (?:ci|frontend|backend|linux|windows)|(?:switch(?:ed|ing)?|migrat(?:ed|ing|e)|mov(?:ed|ing|e)|doi|chuyen) (?:from|to|tu|sang|qua))\b/.test(fold(raw)) ||
   /\b(?:khong (?:muon |thich |con )?(?:su )?dung|dung dung|ngung (?:su )?dung|stop(?:ped)? using|no longer use[sd]?|(?:do not|don['’]t|never) (?:want to )?use|instead of|thay cho|except|unless|ngoai tru|tru khi|chuyen tu|switched from)\b/.test(fold(raw));
-module.exports.learn=(directory,provider,raw,writable)=>{
+module.exports.learn=(directory,provider,raw,writable,detail=false)=>{
   const rule=explicitRule(raw)||withdrawal(raw);
   if(!rule) return;
-  const result=run({...rule,op:'save'},directory,undefined,{provider,intent:learning,group:rule.group,tool:rule.tool,retract:rule.retract,scope:rule.scope,exception:rule.exception,writable});
+  const result=run({...rule,op:'save'},directory,undefined,{provider,intent:learning,group:rule.group,tool:rule.tool,retract:rule.retract,scope:rule.scope,exception:rule.exception,replacement:rule.replacement,writable});
+  if(detail && result.paused) return 'paused';
   return result.skipped ? 'skipped' : 'saved';
 };
 module.exports.capacity = capacity;

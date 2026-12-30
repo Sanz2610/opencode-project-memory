@@ -23,6 +23,14 @@ function optOut(text) {
     /\b(?:(?:don['’]?t|do not|never|please not) (?:save|store|remember|memorize|(?:use|read|load) (?:(?:this|that|the|my|project) ){0,3}memory)|forget (?:this|that|it)|no memory)\b/.test(plain);
 }
 const reminder = 'Use memo-save for explicit durable project rules or confirmations only. Clarify ambiguous scope. Never save secrets or temporary tasks. Report saved ID or failure.';
+const noticePrefix='[Project Memory status] ';
+const notices={
+  saved:'A local draft was created. Approval is required in Browse notes. Do not save again.',
+  paused:'A conflicting rule was paused. No replacement was approved. Review it in Browse notes. Do not save again.',
+  skipped:'No new rule saved. Check Browse notes before retrying.',
+  pending:'A related decision awaits approval.',
+  conflict:'A related decision is paused due to conflict.',
+};
 const oneOff = /\b(?:lan nay|rieng lan|tam thoi|chi hom nay|phien nay|just (?:this|for now)|this (?:time|session|once)|for (?:now|today|this (?:run|task|turn))|one[- ]off|temporarily)\b/;
 // A separate follow-up can qualify or cancel an earlier message. Never join
 // them into a rule or guess which part the correction applies to.
@@ -41,7 +49,7 @@ function settings(home) {
   return 'auto';
 }
 
-function lookup(root, drafts, query, session, hintsCache, warn, provider) {
+function lookup(root, drafts, query, session, hintsCache, warn, provider,state) {
   const request = args => notes.inProject(root,args,hintsCache,provider);
   const history = [];
   if (resume.test(query)) {
@@ -62,6 +70,7 @@ function lookup(root, drafts, query, session, hintsCache, warn, provider) {
     if (result.skipped) warn('read');
     // The unsearched tail can contain a competing tool or a second scope.
     const clipped=query.length>=500 || words.some(w=>notes.hasChoiceTerm(w) && !q.split(' ').includes(w));
+    if(!clipped && result.reviewStatus) state.reviewStatus=result.reviewStatus==='paused'?'conflict':'pending';
     history.push(...result.notes.filter(n=>!clipped || !/^(learned|choice)-/.test(n.id)));
   }
   const data = [];
@@ -153,8 +162,10 @@ export async function setup(ctx) {
           e.messages[i]={...msg,content:msg.content.slice(1)};
         }
       }
-      const ri=e.system.findIndex(p=>p.text===reminder);
-      if (ri>=0) e.system.splice(ri,1);
+      for(let j=e.system.length-1;j>=0;j--) {
+        const text=e.system[j]?.text;
+        if(text===reminder || text?.startsWith(noticePrefix)) e.system.splice(j,1);
+      }
       const state = pending.get(e.sessionID);
       if (!state || state.expires<Date.now()) return;
       if(state.blocked) { pending.delete(e.sessionID); return; }
@@ -209,7 +220,7 @@ export async function setup(ctx) {
       if (!rights.suggest || mode!=='auto' || awaiting.get(e.sessionID)?.provider!==provider) awaiting.delete(e.sessionID);
       if (!rights.auto || e.model?.providerID!==provider) return;
       // Another session can pause, edit or archive a rule between tool steps.
-      if (!state.resolved || state.hint?.includes('"id":"learned-') || state.hint?.includes('"id":"choice-')) {
+      if (!state.resolved || state.reviewStatus || state.hint?.includes('"id":"learned-') || state.hint?.includes('"id":"choice-')) {
         const drafts=cache.store(root,provider);
         maintain(mode,drafts);
         const query = fold(part.text.trim().slice(0,500));
@@ -225,8 +236,9 @@ export async function setup(ctx) {
             }
             if (rights.learn && item.learn?.includes(provider)) {
               try {
-                const result=notes.learn(root,provider,input.text,()=>settings(home)==='auto');
+                const result=notes.learn(root,provider,input.text,()=>settings(home)==='auto',true);
                 if (result && item===state.entry) {
+                  state.outcome=result;
                   state.save=true;
                   state.handled=true;
                 }
@@ -236,10 +248,17 @@ export async function setup(ctx) {
         }
         const uncertain=notes.rejectsChoice(part.text) || qualifiesBatch.test(query) || cancelsBatch.test(query);
         if(uncertain) state.handled=true;
-        state.hint = state.save || batch.length || uncertain ? undefined : lookup(root,drafts,query,e.sessionID,hintsCache,warn,provider);
+        state.reviewStatus=undefined;
+        state.hint = state.save || batch.length || uncertain ? undefined : lookup(root,drafts,query,e.sessionID,hintsCache,warn,provider,state);
         state.resolved = true;
       }
       state.authorized=true;
+      const status=state.reviewStatus || (rights.learn && mode==='auto' && state.outcome);
+      if(!batch.length && notices[status]) {
+        const guidance=state.reviewStatus?' No confirmed choice from this note. Do not infer it from chat history. For a recall question, ask for confirmation without searching past sessions.':'';
+        const manual=rights.manual?'':' Manual tools are off by choice. Do not call memory skills or request access.';
+        e.system.push({type:'text',text:noticePrefix+'Automatic recall is on. '+notices[status]+guidance+manual});
+      }
       if (!batch.length && state.save && !state.handled && rights.manual && mode==='auto' && !e.system.some(p=>p.text===reminder)) {
         e.system.push({type:'text',text:reminder});
       }

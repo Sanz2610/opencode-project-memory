@@ -78,6 +78,10 @@ function dispatch(request) {
     call({op:'save',id,rev,kind:request.kind,text:request.text,suggestionCode:request.code});
     if(request.code) notes.suggestions(home,provider,'dismiss',[request.code]);
   }
+  else if(action==='acceptReplacement') {
+    if(archived || typeof request.replacement!=='string') throw Error('Proposal revision mismatch.');
+    call({op:'confirm',id,rev,replacement:request.replacement});
+  }
   else if (['confirm','archive','restore'].includes(action)) call({op:action,id,rev});
   else if (action!=='list') throw Error('Unknown action.');
   const list=call({op:'list',archived,page});

@@ -227,6 +227,12 @@ async function test() {
   assert.ok(!button('Approve rule'));
   await click('learned-database-backend');
   assert.ok(shows('Conflicting instruction'));
+  assert.ok(shows('Always use sqlite for backend.'));
+  assert.ok(button('Keep mysql'));
+  await confirm('Accept sqlite');
+  await click('learned-database-backend');
+  assert.ok(shows('Always use sqlite for backend.'));
+  assert.ok(button('Reconfirm'));
   await confirm('Archive');
   await click('Dashboard');
   await click('Settings');

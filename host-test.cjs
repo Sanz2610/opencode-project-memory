@@ -18,6 +18,7 @@ const port=relay?Number(process.argv[4]):0;
 if(relay) assert.ok(Number.isInteger(port) && port>=1024 && port<=65535);
 const query='Which package manager for CI? Reply with the known project choice only, or UNKNOWN if unspecified.';
 const prompts=[];
+const statuses=[];
 const dense=process.argv[3]==='--dense-session';
 const long=dense || process.argv[3]==='--long-session';
 const turns=long?Array.from({length:100},(_,i)=>(dense?'Check pnpm and vitest for CI.':[
@@ -87,6 +88,9 @@ const server=http.createServer(async(req,res)=>{
   }
   let answer;
   if(probe) {
+    if(input.includes('[Project Memory status]')) {
+      statuses.push(['draft was created','awaits approval','conflicting rule was paused','paused due to conflict'].find(s=>input.includes(s))||'other');
+    }
     const user=JSON.parse(input).messages.findLast(m=>m.role==='user');
     const parts=Array.isArray(user?.content)?user.content.map(p=>p.text):[user?.content];
     if(parts.at(-1)?.endsWith(query)) {
@@ -164,6 +168,7 @@ server.listen(port,'127.0.0.1',async()=>{
       approve();await run('Always use pnpm for CI except on Windows.');
       assert.ok(read().needsReview);await run(query);
       assert.equal(prompts.length,4);
+      assert.deepEqual(statuses,['draft was created','awaits approval','conflicting rule was paused','paused due to conflict','conflicting rule was paused','paused due to conflict']);
       assert.match(prompts[1],/^\[local-project-memory\/v1\].*learned-package-manager-ci/);
       for(const i of [0,2,3]) assert.equal(prompts[i],query);
       if(relay) {

@@ -77,12 +77,23 @@ try {
     const hints=()=>notes.inProject(root,{op:'find',mode:'hints',q:`${tool} ${scope}`},cache,'fixture').notes;
     review({op:'save',kind:'decision',text:`This project uses ${tool} for ${scope}.`});
     const next=alternatives[i];
+    const excluded=scope==='windows'?'linux':'windows';
+    for(const ignored of [`Always use ${tool} for ${scope} except on ${excluded}?`,
+      `Ví dụ: Từ nay dùng ${tool} cho ${scope} trừ ${excluded}.`,
+      `Always use ${tool} for ${excluded} except on ${scope}.`,
+      `Always use ${tool} for ${scope} except on ${excluded} today.`]) {
+      notes.learn(root,'fixture',ignored,()=>true);
+      assert.equal(hints()[0]?.id,id,ignored);
+    }
     let lastHold;
     for(const q of [`${scope} đã chuyển từ ${tool} sang ${next} rồi ông.`,`${scope} switched from ${tool} to ${next}.`,
       `${scope} không còn dùng ${tool} nữa.`,`${scope} no longer uses ${tool}.`,`Always use ${next} for ${scope}`,
       `We stopped using ${tool} for ${scope}.`,`We no longer use ${tool} for ${scope}.`,
       `Ngừng dùng ${tool} cho ${scope} nhé.`,`Không còn dùng ${tool} cho ${scope} nữa.`,
-      `For ${scope}, use ${next} instead of ${tool}.`]) {
+      `For ${scope}, use ${next} instead of ${tool}.`,
+      `Switch ${scope} from ${tool} to ${next}.`,`${scope} dùng ${next} thay vì ${tool}.`,
+      `Always use ${tool} for ${scope} except on ${excluded}.`,
+      `Từ nay dùng ${tool} cho ${scope}, trừ ${excluded}.`]) {
       assert.equal(hints()[0]?.id,id,q);
       const before=review({op:'get'});
       notes.learn(root,'fixture',q,()=>true);

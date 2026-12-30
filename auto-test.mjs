@@ -185,11 +185,17 @@ try {
     assert.ok(!fs.existsSync(learned));
   }
   for(const texts of [[rule,'<private>','check SQLite'],['Đừng nhớ nội dung này',rule],
-    [rule,'Chỉ lần này','Check SQLite'],[rule,...Array(8).fill('Check SQLite')]]) {
+    [rule,'Chỉ lần này','Check SQLite'],[rule,...Array(8).fill('Check SQLite')],
+    [rule,'Trừ Windows nha'],[rule,'Except on Linux.'],[rule,'Hủy câu vừa rồi'],
+    [rule,'Scratch that.','Check SQLite'],[rule,'Đó chỉ là ví dụ thôi ông'],[rule,'Only if all tests pass.']]) {
     assert.doesNotMatch(JSON.stringify(await burst(texts)),/local-project-memory/);
     assert.ok(!fs.existsSync(learned));
   }
-  await burst([rule,'Always use yarn for CI','Check build']);
+  await burst([rule,'Check build'],()=>policy(false));
+  assert.ok(!fs.existsSync(learned));
+  await burst([rule,'Check build'],()=>learn());
+  assert.ok(!fs.existsSync(learned));
+  await burst([rule,...Array(6).fill('Check build'),'Always use yarn for CI']);
   assert.ok(notes.review(root,{op:'get',id:'learned-package-manager-ci'}).needsReview);
   fs.unlinkSync(learned);fs.unlinkSync(path.join(home,'.review-learned-package-manager-ci'));
   await hooks.context(beforeGrant);
@@ -248,11 +254,21 @@ try {
     assert.match(JSON.stringify(await turn(q,'later')),/learned-package-manager-ci/);
   }
   for(const q of ['What package manager for frontend?','Which package manager on Linux?',
+    'Which package manager for CI during the next scheduled release on Windows?',
+    'Which package manager for CI '+ 'deployment '.repeat(55)+'on Linux?',
+    'CI dùng pnpm nếu có cache không?', 'CI pnpm only if cached?',
     'Sửa pnpm giúp tui','CI failures','Use yarn for CI','CI package manager on Windows']) {
     assert.doesNotMatch(JSON.stringify(await turn(q,'later')),/learned-package-manager-ci/);
   }
   const oldRevision=readChoice().rev;
+  await burst(['Stop using pnpm for CI','Scratch that.']);
+  assert.equal(readChoice().rev,oldRevision);
+  await burst(['Fix build','CI switched from pnpm to yarn.','Check dependencies']);
+  assert.ok(readChoice().needsReview);
+  assert.doesNotMatch(JSON.stringify(await turn('Which package manager for CI?','new-burst-session')),/learned-package-manager-ci/);
+  approve(readChoice().rev);
   for(const q of ['We stopped using pnpm for CI except on staging.',
+    'CI switched từ pnpm to custom', 'CI chuyển from pnpm to custom',
     'Ngừng dùng pnpm cho CI trừ khi test.', 'We no longer use pnpm for CI and frontend.']) {
     assert.doesNotMatch(JSON.stringify(await turn(q,'later')),/learned-package-manager-ci/);
     assert.equal(readChoice().rev,oldRevision);
@@ -278,7 +294,10 @@ try {
   approve(readChoice().rev);
   assert.match(JSON.stringify(await turn('Fix pnpm for CI','later')),/learned-package-manager-ci/);
   for(const change of ['Stop using pnpm for CI','Từ nay không dùng pnpm nữa',
+    'Always use pnpm for CI except on Windows.', 'Từ nay dùng pnpm cho CI, trừ Linux.',
+    'Từ nay dùng yarn cho CI ngoại trừ Windows.',
     'CI giờ chuyển sang Yarn thay cho pnpm rồi ông.', 'CI now uses yarn instead of pnpm.',
+    'CI giờ dùng yarn thay vì pnpm.', 'Switch CI from pnpm to yarn.',
     'We stopped using pnpm for CI.', 'We no longer use pnpm for CI.', 'Ngừng dùng pnpm cho CI nhé.',
     'Không còn dùng pnpm cho CI nữa.', 'For CI, use yarn instead of pnpm.',
     'Tôi không muốn dùng pnpm cho CI','Không thích dùng pnpm cho CI',"I don't want to use pnpm anymore"]) {

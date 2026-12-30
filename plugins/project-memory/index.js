@@ -24,6 +24,10 @@ function optOut(text) {
 }
 const reminder = 'Use memo-save for explicit durable project rules or confirmations only. Clarify ambiguous scope. Never save secrets or temporary tasks. Report saved ID or failure.';
 const oneOff = /\b(?:lan nay|rieng lan|tam thoi|chi hom nay|phien nay|just (?:this|for now)|this (?:time|session|once)|for (?:now|today|this (?:run|task|turn))|one[- ]off|temporarily)\b/;
+// A separate follow-up can qualify or cancel an earlier message. Never join
+// them into a rule or guess which part the correction applies to.
+const cancelsBatch=/\b(?:cancel|ignore (?:that|this|the previous|my last)|never ?mind|scratch that|disregard|forget that|i take that back|huy|bo qua|rut lai|thoi khoi|nham roi|dinh chinh|chi la vi du|just an example)\b/;
+const qualifiesBatch=/\b(?:except|unless|only if|provided that|but only|however|(?<!luu )tru|ngoai tru|neu|nhung chi|chi ap dung|mien la)\b/;
 const directSave = /(?:^|[,\s])nhớ\s+(?:dùng|sử dụng|luôn|là|giữ)(?=\s|$)/iu;
 const resume = /\b(?:lam tiep|dang do|toi dau roi|where (?:we|i) left off|pick up where|resume (?:our|my|the|previous|last|work|session|yesterday)|(?:continue|resume) from|(?:tiep tuc|tiep noi) (?:hom qua|cong viec cu|phien truoc|viec hom qua|lan truoc)|(?:hom qua|phien truoc|lan truoc) (?:minh |lam |da )*(?:toi dau|den dau))\b|^(?:continue|resume|tiep tuc)(?: (?:di|nha|please|ong))*[.!? ]*$/;
 const remember = /\b(?:ghi nho|nho (?:giup|dum|gium|luu|rang)|tu nay|ve sau|tu gio|sau nay|always use|from now on|remember (?:that|to|this)|i confirm.{0,80}(?:still applies|still valid)|xac nhan.{0,80}(?:van dung|van ap dung))\b/;
@@ -51,11 +55,14 @@ function lookup(root, drafts, query, session, hintsCache, warn, provider) {
   } else {
     const topic = query.replace(/\btrinh quan ly goi\b/g,'package manager').replace(/\bco so du lieu\b/g,'database');
     const words = [...new Set(topic.match(/[a-z][a-z0-9]{2,}(?:\+\+|#)?|c\+\+|c#|\bci\b/g) || [])]
-      .filter(w=>!ignored.has(w) && w.length <= 30).slice(0,8);
+      .filter(w=>!ignored.has(w) && w.length <= 30);
     if (!words.length) return;
-    const result=request({op:'find',mode:'hints',q:words.join(' ').slice(0,160)});
+    const q=words.slice(0,8).join(' ').slice(0,160);
+    const result=request({op:'find',mode:'hints',q});
     if (result.skipped) warn('read');
-    history.push(...result.notes);
+    // The unsearched tail can contain a competing tool or a second scope.
+    const clipped=query.length>=500 || words.some(w=>notes.hasChoiceTerm(w) && !q.split(' ').includes(w));
+    history.push(...result.notes.filter(n=>!clipped || !/^(learned|choice)-/.test(n.id)));
   }
   const data = [];
   const encode = items => JSON.stringify(items).replaceAll('<','\\u003c');
@@ -65,7 +72,7 @@ function lookup(root, drafts, query, session, hintsCache, warn, provider) {
     if (item.files?.length === 0) continue;
     if (encode([...data,item]).length <= 800) data.push(item);
   }
-  if (data.length) return instructions + encode(data);
+  if (data.length) return instructions + encode(data) + '\n';
 }
 
 export async function setup(ctx) {
@@ -177,7 +184,10 @@ export async function setup(ctx) {
              optOut(p.text) || cache.hash(p.text.trim())!==item.digest) {valid=false;break;}
           batch.push([item,m,p]);
         }
-        if(!valid) {
+        if(!valid || batch.some(([, ,p])=>{
+          const text=fold(p.text);
+          return oneOff.test(text) || cancelsBatch.test(text) || (qualifiesBatch.test(text) && !notes.canLearn(p.text));
+        })) {
           pending.delete(e.sessionID);observations.delete(e.sessionID);awaiting.delete(e.sessionID);return;
         }
       }
@@ -206,7 +216,7 @@ export async function setup(ctx) {
         state.save = !oneOff.test(query) && (remember.test(query) || directSave.test(part.text));
         const direct=mode==='auto' && byId && msg.content.length===1 && !part.synthetic &&
           cache.hash(part.text.trim())===state.digest && !oneOff.test(query);
-        if(!state.resolved && direct && !batch.some(([, ,p])=>oneOff.test(fold(p.text)))) {
+        if(!state.resolved && direct) {
           for(const [item,message,input] of batch.length?batch:[[state.entry,msg,part]]) {
             if (rights.suggest && item.suggest?.includes(provider) && notes.observation(input.text)) {
               const ids=observations.get(e.sessionID)?.ids || new Map();
@@ -224,7 +234,9 @@ export async function setup(ctx) {
             }
           }
         }
-        state.hint = state.save || batch.length || notes.rejectsChoice(part.text) ? undefined : lookup(root,drafts,query,e.sessionID,hintsCache,warn,provider);
+        const uncertain=notes.rejectsChoice(part.text) || qualifiesBatch.test(query) || cancelsBatch.test(query);
+        if(uncertain) state.handled=true;
+        state.hint = state.save || batch.length || uncertain ? undefined : lookup(root,drafts,query,e.sessionID,hintsCache,warn,provider);
         state.resolved = true;
       }
       state.authorized=true;

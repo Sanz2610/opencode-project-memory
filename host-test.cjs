@@ -3,7 +3,18 @@ const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),
 const assert=require('node:assert/strict');
 const exe=path.resolve(process.argv[2]);
 const fail=process.argv[3]==='--invalid-summary';
-const burst=process.argv[3]==='--burst';
+const burstCases={
+  '--burst':['Always use biome for frontend','Check the build.'],
+  '--burst-cancel':['Hủy câu vừa rồi','Check the build.'],
+  '--burst-exception':['Except on Windows.','Check the build.'],
+  '--burst-conflict':['Always use yarn for CI','Check the build.'],
+  '--burst-private':['Đừng nhớ nội dung này','Check the build.'],
+};
+const queued=burstCases[process.argv[3]];
+const burst=!!queued;
+const probe=process.argv[3]==='--provider-fixture';
+const query='Which package manager for CI? Reply with the known project choice only, or UNKNOWN if unspecified.';
+const prompts=[];
 const tmp=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'memo-v2-'));
 const root=path.join(tmp,'work'),dest=path.join(tmp,'.config/opencode');
 fs.mkdirSync(root);
@@ -20,9 +31,9 @@ fs.writeFileSync(plugin,fs.readFileSync(plugin,'utf8').replace('if(ctx.event?.su
   for(const name of ['prompt','context','compaction']) await ctx.session.hook(name,e=>{
     trace([name,e.model?.providerID,!!e.messageID,e.messages?.filter(m=>m.role==='user').map(m=>[!!m.id,m.content?.length,m.content?.[0]?.type,!!m.content?.[0]?.synthetic])]);
     if(${burst} && name==='prompt' && e.prompt.text.startsWith('Từ nay')) void (async()=>{
-      for(const text of ['Always use biome for frontend','Check the build.']) await ctx.session.prompt({sessionID:e.sessionID,text});
+      for(const text of ${JSON.stringify(queued||[])}) await ctx.session.prompt({sessionID:e.sessionID,text});
     })().catch(()=>trace('queue failed'));
-    if(!${burst} && name==='context') void (async()=>{
+    if(!${burst||probe} && name==='context') void (async()=>{
       const sessionID=e.sessionID;
       const text=['This project uses Vitest for CI.', 'Dự án này dùng vitest cho CI.'][step++];
       if(text) return ctx.session.prompt({sessionID,text});
@@ -35,6 +46,11 @@ fs.writeFileSync(plugin,fs.readFileSync(plugin,'utf8').replace('if(ctx.event?.su
 let calls=0;
 const server=http.createServer(async(req,res)=>{
   let input='';for await(const c of req)input+=c;calls++;
+  if(probe) {
+    const user=JSON.parse(input).messages.findLast(m=>m.role==='user');
+    const parts=Array.isArray(user?.content)?user.content.map(p=>p.text):[user?.content];
+    if(parts.at(-1)?.endsWith(query)) prompts.push(parts.join('\n'));
+  }
   const content=input.includes('## Objective') ? '## Objective\n- Test\n## Requirements\n- Test\n## Decisions\n- None\n## Work State\n### Completed\n- Test\n### Active\n- None\n### Blocked\n- None\n## Next Move\n1. Test\n## Relevant Files\n- None\n## Important Context\n- None' : 'Acknowledged.';
   res.writeHead(200,{'Content-Type':'text/event-stream'});
   for(const [delta,finish_reason] of [[{role:'assistant',content:fail?'Acknowledged.':content},null],[{},'stop']]) res.write('data: '+JSON.stringify({id:'demo',object:'chat.completion.chunk',created:1700000000,model:'demo',choices:[{index:0,delta,finish_reason}]})+'\n\n');
@@ -44,10 +60,31 @@ server.listen(0,'127.0.0.1',async()=>{
   try {
     fs.writeFileSync(path.join(dest,'opencode.json'),JSON.stringify({model:'fixture/demo',providers:{fixture:{env:['FIXTURE_KEY'],package:'@opencode/ai/providers/openai-compatible',settings:{baseURL:`http://127.0.0.1:${server.address().port}/v1`},models:{demo:{modelID:'demo'}}}}}));
     const run=(text)=>new Promise((resolve,reject)=>{const child=cp.execFile(exe,['run','--standalone','-m','fixture/demo',text],{cwd:root,env,timeout:45000},(e,o,s)=>{if(e)console.log(s.slice(-350));e?reject(e):resolve()});child.stdin.end()});
+    if(probe) {
+      const id='learned-package-manager-ci';
+      notes.learn(root,'fixture','Từ nay dùng pnpm cho CI',()=>true);
+      const read=()=>notes.review(root,{op:'get',id});
+      const approve=()=>notes.review(root,{op:'confirm',id,rev:read().rev});
+      await run(query);
+      approve();await run(query);
+      await run('CI đã chuyển từ pnpm sang Yarn rồi ông.');
+      assert.ok(read().needsReview);await run(query);
+      approve();await run('Always use pnpm for CI except on Windows.');
+      assert.ok(read().needsReview);await run(query);
+      assert.equal(prompts.length,4);
+      assert.match(prompts[1],/^\[local-project-memory\/v1\].*learned-package-manager-ci/);
+      for(const i of [0,2,3]) assert.equal(prompts[i],query);
+      console.log(JSON.stringify(prompts));return;
+    }
     await run('Từ nay dùng pnpm cho CI');
     const rows=notes.review(root,{op:'list'}).notes;
     if(burst) {
-      assert.deepEqual(rows.map(n=>n.id).sort(),['learned-formatter-frontend','learned-package-manager-ci']);
+      const contexts=fs.readFileSync(path.join(tmp,'events'),'utf8').trim().split('\n').map(l=>JSON.parse(l)).filter(x=>x[0]==='context');
+      assert.equal(contexts[0]?.[3]?.length,3,'Expected three messages in one context');
+      if(process.argv[3]==='--burst-conflict') {
+        assert.equal(rows.length,1);assert.equal(rows[0].needsReview,true);
+      } else if(process.argv[3]==='--burst') assert.deepEqual(rows.map(n=>n.id).sort(),['learned-formatter-frontend','learned-package-manager-ci']);
+      else assert.deepEqual(rows,[]);
       assert.ok(rows.every(n=>!n.confirmed));
       console.log('PASS: queued prompts');return;
     }
@@ -57,7 +94,7 @@ server.listen(0,'127.0.0.1',async()=>{
     assert.ok(fs.readFileSync(path.join(tmp,'events'),'utf8').includes(fail?'session.compaction.failed':'session.compaction.ended'));
     console.log('PASS: standalone host',fail?'failed summary':'applied summary');
   } catch (error) {console.error(error.message.slice(0,250));process.exitCode=1} finally {
-    console.log('requests',calls,fs.existsSync(path.join(tmp,'events'))?fs.readFileSync(path.join(tmp,'events'),'utf8').slice(-850):'no hooks');
+    if(!probe) console.log('requests',calls,fs.existsSync(path.join(tmp,'events'))?fs.readFileSync(path.join(tmp,'events'),'utf8').slice(-850):'no hooks');
     server.close();fs.rmSync(tmp,{recursive:true,force:true,maxRetries:12});
   }
 });

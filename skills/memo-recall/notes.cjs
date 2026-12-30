@@ -197,6 +197,14 @@ function explicitRule(raw) {
 function withdrawal(raw) {
   if(typeof raw!=='string' || raw.length>128 || /[\p{Cc}\p{Cf}]/u.test(raw)) return;
   const s=raw.normalize('NFC').trim().toLowerCase();
+  // A named exception invalidates the unconditional version. Never infer
+  // the replacement or broaden this to quoted, hypothetical or temporary text.
+  const exception=/^(.+?),? (?:except(?: on| for| in)?|trừ(?: trên| khi chạy trên)?|ngoại trừ) (ci|frontend|backend|windows|linux)[.!]?$/.exec(s);
+  if(exception) {
+    const rule=explicitRule(exception[1]);
+    if(!rule || rule.scope===exception[2]) return;
+    return {...rule,retract:true,exception:true};
+  }
   const switchFrom=/^(ci|frontend|backend|linux|windows) (?:(?:giờ |đã )?(?:chuyển|đổi) từ ([a-z]+) (?:sang|qua) ([a-z]+)(?: rồi)?(?: ông)?|(?:has )?(?:switched|moved|migrated) from ([a-z]+) to ([a-z]+))[.!]?$/.exec(s);
   if(switchFrom) {
     const [,scope,oldVI,nextVI,oldEN,nextEN]=switchFrom;
@@ -208,7 +216,9 @@ function withdrawal(raw) {
   if(replacement) return withdrawal(`${replacement[1]} now uses ${replacement[2]} instead of ${replacement[3]}`);
   const stopped=/^(?:we (?:stopped using|no longer use|have stopped using)|(?:ngừng|ngưng|không còn) (?:dùng|sử dụng)) ([a-z]+)(?: (?:cho|trong|for|in|on) (ci|frontend|backend|windows|linux))?(?: nữa)?(?: nhé| nha)?[.!]?$/.exec(s);
   if(stopped) return withdrawal(`stop using ${stopped[1]}${stopped[2]?' for '+stopped[2]:''}`);
-  const changed=/^(ci|frontend|backend|linux|windows) (?:(?:giờ |đã )?(?:chuyển sang|dùng) ([a-z]+) thay (?:cho )?([a-z]+)(?: rồi)?(?: ông)?|now uses ([a-z]+) instead of ([a-z]+))[.!]?$/.exec(s);
+  const imperative=/^switch (ci|frontend|backend|linux|windows) from ([a-z]+) to ([a-z]+)[.!]?$/.exec(s);
+  if(imperative) return withdrawal(`${imperative[1]} now uses ${imperative[3]} instead of ${imperative[2]}`);
+  const changed=/^(ci|frontend|backend|linux|windows) (?:(?:giờ |đã )?(?:chuyển sang|dùng) ([a-z]+) thay (?:(?:cho|vì) )?([a-z]+)(?: rồi)?(?: ông)?|now uses ([a-z]+) instead of ([a-z]+))[.!]?$/.exec(s);
   if(changed) {
     const [,scope,nextVI,oldVI,nextEN,oldEN]=changed;
     const old=oldVI||oldEN,next=nextVI||nextEN;
@@ -446,7 +456,7 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1, s
     const currentAccess=require('./access.cjs')(home,automatic?.provider);
     check(capturing ? currentAccess.learn && automatic.writable() : reviewing ? currentAccess.review : currentAccess.manual,'Project memory locked.');
     if(capturing) {
-      const scopes=automatic.scope?[automatic.scope,'project']:['ci','frontend','backend','windows','linux','project'];
+      const scopes=automatic.scope?[automatic.scope,'project']:automatic.exception?['project']:['ci','frontend','backend','windows','linux','project'];
       let conflict=false;
       for(const scope of scopes) {
         const targets=[`learned-${automatic.group}-${scope}`,...choices[automatic.group].map(t=>`choice-${t}-${scope}`)];
@@ -455,7 +465,7 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1, s
           const existing=read(home,target);
           const tool=target.startsWith('learned-')?explicitRule(existing.text)?.tool:observation(existing.text)?.split(':')[0];
           if(!tool || !choices[automatic.group].includes(tool)) continue;
-          if(automatic.retract ? tool!==automatic.tool : tool===automatic.tool) continue;
+          if(!automatic.exception && (automatic.retract ? tool!==automatic.tool : tool===automatic.tool)) continue;
           conflict=true;
           if(!existing.needsReview) fs.writeFileSync(hold(target),randomUUID(),{flag:'wx',mode:0o600});
         }
@@ -540,12 +550,15 @@ module.exports.choiceGroup=code=>Object.keys(choices).find(group=>choices[group]
 module.exports.suggestions=suggestions;
 module.exports.review=(project,args)=>run({...args,root:'.'},project,undefined,{intent:review});
 module.exports.canLearn=raw=>!!(explicitRule(raw)||withdrawal(raw));
+const choiceTerms=new Set(['ci','frontend','backend','windows','linux',...Object.values(choices).flat()]);
+module.exports.hasChoiceTerm=term=>choiceTerms.has(term);
 module.exports.rejectsChoice=raw=>!!withdrawal(raw) ||
+  /\b(?:thay vi|switch (?:ci|frontend|backend|linux|windows)|(?:switch(?:ed|ing)?|migrat(?:ed|ing|e)|mov(?:ed|ing|e)|doi|chuyen) (?:from|to|tu|sang|qua))\b/.test(fold(raw)) ||
   /\b(?:khong (?:muon |thich |con )?(?:su )?dung|dung dung|ngung (?:su )?dung|stop(?:ped)? using|no longer use[sd]?|(?:do not|don['’]t|never) (?:want to )?use|instead of|thay cho|except|unless|ngoai tru|tru khi|chuyen tu|switched from)\b/.test(fold(raw));
 module.exports.learn=(directory,provider,raw,writable)=>{
   const rule=explicitRule(raw)||withdrawal(raw);
   if(!rule) return;
-  const result=run({...rule,op:'save'},directory,undefined,{provider,intent:learning,group:rule.group,tool:rule.tool,retract:rule.retract,scope:rule.scope,writable});
+  const result=run({...rule,op:'save'},directory,undefined,{provider,intent:learning,group:rule.group,tool:rule.tool,retract:rule.retract,scope:rule.scope,exception:rule.exception,writable});
   return result.skipped ? 'skipped' : 'saved';
 };
 module.exports.capacity = capacity;

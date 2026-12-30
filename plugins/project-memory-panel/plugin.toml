@@ -1,6 +1,6 @@
 id = "project-memory-panel"
 name = "Project Memory"
-version = "1.5.1"
+version = "1.6.0-beta.1"
 contract = "1.22"
 entry = "init.js"
 description = "Manage local project permissions, capacity and notes"

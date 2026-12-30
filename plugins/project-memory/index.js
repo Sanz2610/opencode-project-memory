@@ -65,13 +65,20 @@ function lookup(root, drafts, query, session, hintsCache, warn, provider,state) 
     const words = [...new Set(topic.match(/[a-z][a-z0-9]{2,}(?:\+\+|#)?|c\+\+|c#|\bci\b/g) || [])]
       .filter(w=>!ignored.has(w) && w.length <= 30);
     if (!words.length) return;
-    const q=words.slice(0,8).join(' ').slice(0,160);
+    const installation=/\b(?:cai(?: dat)?|install(?:ing)?) (?:cac |the |project )?(?:deps|dependencies|goi phu thuoc|thu vien phu thuoc)\b/.test(topic);
+    const otherStack=/\b(?:python|pip3?|poetry|uv|requirements|pyproject|rust|cargo|go|golang|java|gradle|maven|php|composer|ruby|bundler|dotnet|nuget|apt|apk|brew|yum|system|he thong|os|deno|conda)\b/.test(topic);
+    const installCI=installation && !otherStack && words.includes('ci') && query.length<500 &&
+      !words.some(w=>['manager','npm','pnpm','bun','yarn'].includes(w));
+    // Keep scope and tool constraints, even when the user omits the category.
+    const terms=installCI?['package','manager',...words.filter(notes.hasChoiceTerm)]:words;
+    const q=terms.slice(0,8).join(' ').slice(0,160);
     const result=request({op:'find',mode:'hints',q});
     if (result.skipped) warn('read');
     // The unsearched tail can contain a competing tool or a second scope.
     const clipped=query.length>=500 || words.some(w=>notes.hasChoiceTerm(w) && !q.split(' ').includes(w));
+    if(installCI) result.notes=result.notes.filter(n=>/^(?:learned-package-manager|choice-(?:pnpm|npm|yarn|bun))-ci$/.test(n.id));
     if(!clipped && result.reviewStatus) state.reviewStatus=result.reviewStatus==='paused'?'conflict':'pending';
-    history.push(...result.notes.filter(n=>!clipped || !/^(learned|choice)-/.test(n.id)));
+    history.push(...result.notes.filter(n=>!(clipped || (installation && otherStack)) || !/^(learned|choice)-/.test(n.id)));
   }
   const data = [];
   const encode = items => JSON.stringify(items).replaceAll('<','\\u003c');
@@ -246,7 +253,7 @@ export async function setup(ctx) {
             }
           }
         }
-        const uncertain=notes.rejectsChoice(part.text) || qualifiesBatch.test(query) || cancelsBatch.test(query);
+        const uncertain=notes.rejectsChoice(part.text) || qualifiesBatch.test(query) || cancelsBatch.test(query) || /\b(?:other than|rather than|khong phai|thay vi)\b/.test(query);
         if(uncertain) state.handled=true;
         state.reviewStatus=undefined;
         state.hint = state.save || batch.length || uncertain ? undefined : lookup(root,drafts,query,e.sessionID,hintsCache,warn,provider,state);

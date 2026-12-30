@@ -13,7 +13,9 @@ const burstCases={
 const queued=burstCases[process.argv[3]];
 const burst=!!queued;
 const relay=process.argv[3]==='--provider-relay';
-const probe=relay || process.argv[3]==='--provider-fixture';
+const taskProbe=process.argv[3]==='--install-task';
+const task='Ông viết giúp tui đoạn lệnh cài dependencies trong CI cho project này nha, chỉ cần đưa lệnh thôi.';
+const probe=relay || taskProbe || process.argv[3]==='--provider-fixture';
 const port=relay?Number(process.argv[4]):0;
 if(relay) assert.ok(Number.isInteger(port) && port>=1024 && port<=65535);
 const query='Which package manager for CI? Reply with the known project choice only, or UNKNOWN if unspecified.';
@@ -93,6 +95,7 @@ const server=http.createServer(async(req,res)=>{
     }
     const user=JSON.parse(input).messages.findLast(m=>m.role==='user');
     const parts=Array.isArray(user?.content)?user.content.map(p=>p.text):[user?.content];
+    if(taskProbe && parts.at(-1)?.endsWith(task)) prompts.push(parts.join('\n'));
     if(parts.at(-1)?.endsWith(query)) {
       const prompt=parts.join('\n'),i=prompts.length;
       prompts.push(prompt);
@@ -161,6 +164,20 @@ server.listen(port,'127.0.0.1',async()=>{
           assert.throws(()=>panel('approveDraft',draft),/Changed elsewhere/);
         }
       };
+      if(taskProbe) {
+        await run(task);
+        approve();
+        await run('CI giờ chuyển sang Yarn thay cho pnpm rồi ông.');
+        await run(task);
+        const draft=read();
+        panel('acceptReplacement',{id,rev:draft.rev,replacement:'yarn'});
+        await run(task);
+        assert.equal(prompts.length,3);
+        assert.equal(prompts[0],task);assert.equal(prompts[1],task);
+        assert.match(prompts[2],/Always use yarn for ci\./);
+        assert.doesNotMatch(prompts[2],/pnpm/i);
+        console.log('PASS: CI installation task, pending, paused, approved');return;
+      }
       await run(query);
       approve();await run(query);
       await run('CI đã chuyển từ pnpm sang Yarn rồi ông.');

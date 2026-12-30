@@ -331,6 +331,20 @@ try {
   const afterAccept=JSON.stringify(await turn('Dùng trình quản lý gói nào cho CI?','after-accept'));
   assert.match(afterAccept,/Always use yarn/);
   assert.doesNotMatch(afterAccept,/pnpm/);
+  const installQuestion='Ông viết giúp tui đoạn lệnh cài dependencies trong CI cho project này nha, chỉ cần đưa lệnh thôi.';
+  for(const q of [installQuestion,'Install dependencies in CI','Cài các gói phụ thuộc cho CI','CI: install deps for Node.js']) {
+    const e=await turn(q,'install-task');
+    assert.match(e.messages[0].content[0].text,/Always use yarn/,q);
+    assert.doesNotMatch(JSON.stringify(e),/pnpm/);
+  }
+  for(const q of ['Cài dependencies cho frontend','Cài dependencies trong CI bằng npm',
+    'Install Python dependencies in CI','Install dependencies in CI for requirements.txt',
+    'Install dependencies for CI on Linux','Install dependencies in CI using pip',
+    'Install system dependencies in CI','Review dependencies in CI','Cài dependencies',
+    'Install deps for CI using a tool other than yarn','Cài dependencies trong CI bằng pnpm',
+    'Cài dependencies cho CI trừ Windows','Install dependencies in CI for Rust','Cài dependencies cho CI <private>']) {
+    assert.doesNotMatch(JSON.stringify(await turn(q,'install-task')),/learned-package-manager-ci/,q);
+  }
   fs.unlinkSync(learned);
   await turn('From now on use pnpm for CI');
   assert.match(fs.readFileSync(learned,'utf8'),/pnpm/);

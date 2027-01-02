@@ -1,4 +1,4 @@
-# Retrieval experiments: 1.7 preview
+# Retrieval experiments: 1.7.0
 
 The hook uses local rules and term frequencies. It makes no embedding or background model request. Interactive search is unchanged.
 
@@ -19,11 +19,13 @@ Expansion searches for an existing reviewed choice. It cannot infer a new tool o
 
 Global recall is a fallback. It requires a separate provider grant, a complete short query, no overlapping project terms, no project result or review status, and no unreadable project notes. Resume requests bypass it. The preference must have a strong match including a meaningful ID term and be approved less than 90 days ago. Equal top scores return nothing. A relevant preference can be missed, particularly with generic IDs or unrelated overlapping words. Semantic conflicts without shared words can escape detection. Keep project decisions in the project store.
 
+`host-test.cjs` with `--global-preference` uses a standalone OpenCode process and a local fixture to verify pending, approved, revoked and project-specific states. Global recall skips multipart prompts. Phrases such as “Ignore global memory” and “Chỉ dùng bộ nhớ dự án” suppress global fallback. Natural-language filters are best effort. Disable the provider's global recall grant when you need to prevent sharing.
+
 ## Token measurements
 
 Two isolated Windows OpenCode 2.7.0 sessions sent synthetic prompts to a local fixture. `host-test.cjs` measures the additional tokens in the last user message relative to plain text with `js-tiktoken` 1.0.21 (`o200k_base`). The shorter warning retains the untrusted-data boundary.
 
-| 100 turns | Previous baseline | Preview | Change |
+| 100 turns | Previous baseline | 1.7.0 | Change |
 | --- | ---: | ---: | ---: |
 | `--long-session`, 40 single-note hits | 2,520 | 2,240 | −11.1% |
 | `--dense-session`, 100 two-note hits | 9,400 | 8,700 | −7.4% |

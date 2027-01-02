@@ -52,7 +52,7 @@ function settings(home) {
 // Only expand a concrete action with one explicit scope. Never infer a tool.
 function indirect(topic) {
   const scopes=[...new Set(topic.match(/\b(?:ci|frontend|backend|windows|linux)\b/g)||[])];
-  if(scopes.length!==1 || /\b(?:not|never|without|except|avoid|instead|khong|tru|ngoai tru|bo qua|thay vi|compare|so sanh|migration from|using|with|bang|junit|jasmine|ava|playwright|eslint|clang-format|black|ruff|mongodb|redis|oracle|mssql|cassandra|cockroachdb)\b/.test(topic)) return;
+  if(scopes.length!==1 || /\b(?:not|never|without|except|avoid|instead|khong|tru|ngoai tru|bo qua|thay vi|compare|so sanh|migration from|using|with|bang|junit|jasmine|ava|playwright|eslint|clang-format|black|ruff)\b/.test(topic)) return;
   const groups=[
     ['package-manager',/\b(?:cai(?: dat)?|install(?:ing)?|restore) (?:cac |the |project )?(?:deps|dependencies|goi phu thuoc|thu vien phu thuoc|node modules)\b/],
     ['test-runner',/\b(?:run|execute|chay) (?:the |cac )?(?:unit tests?|test suite|bo kiem thu|kiem thu don vi)\b/],
@@ -64,7 +64,13 @@ function indirect(topic) {
   return {group,scope:scopes[0]};
 }
 
-function lookup(root, drafts, query, session, hintsCache, warn, provider,state) {
+function projectOnly(query) {
+  const text=query.replace(/[\s-]+/g,' ');
+  return /\b(?:ignore|skip|exclude|avoid|no|disable|bo qua|loai bo|tat|dung|khong|khoi)\b.{0,50}\b(?:global|shared memory|toan cuc|dung chung)\b/.test(text) ||
+    /\b(?:only|just|chi)\b.{0,40}\b(?:project|local|du an)\b|\b(?:project|local)(?: memory| notes)? only\b/.test(text);
+}
+
+function lookup(root, drafts, query, session, hintsCache, warn, provider,state,allowGlobal) {
   const request = args => notes.inProject(root,args,hintsCache,provider);
   const history = [];
   if (resume.test(query)) {
@@ -86,21 +92,25 @@ function lookup(root, drafts, query, session, hintsCache, warn, provider,state) 
     const installation=/\b(?:cai(?: dat)?|install(?:ing)?) (?:cac |the |project )?(?:deps|dependencies|goi phu thuoc|thu vien phu thuoc)\b/.test(topic);
     const otherStack=/\b(?:python[23]?|pip[23]?|poetry|uv|requirements|pyproject|rust|cargo|go|golang|java|gradle|maven|php|composer|ruby|bundler|dotnet|nuget|apt|apk|brew|yum|system|he thong|os|deno|conda|swift|cocoapods|flutter|dart|elixir|mix|mvn|gem|dnf)\b/.test(topic);
     if(otherStack && (installation || /\bpackage manager\b/.test(topic))) return;
-    const task=query.length<500 && !otherStack && indirect(topic);
+    const otherDatabase=/\b(?:mongo(?:db)?|redis|oracle|mssql|sql server|cassandra|cockroachdb)\b/.test(topic);
+    const task=query.length<500 && !otherStack && !otherDatabase && indirect(topic);
     const constraints=words.filter(notes.hasChoiceTerm);
     const expand=task && constraints.length===1;
     // Keep scope and tool constraints, even when the user omits the category.
     const terms=expand?[...task.group.split('-'),task.scope]:words;
     const q=terms.slice(0,8).join(' ').slice(0,160);
+    // A literal "database" match must not reintroduce a different tool
+    // when a named database has already ruled out intent expansion.
     const result=request({op:'find',mode:'hints',q});
     if (result.skipped) warn('read');
     // The unsearched tail can contain a competing tool or a second scope.
     const clipped=query.length>=500 || words.some(w=>notes.hasChoiceTerm(w) && !q.split(' ').includes(w));
     if(expand) result.notes=result.notes.filter(n=>n.id===`learned-${task.group}-${task.scope}` ||
       (n.id.startsWith('choice-') && n.id.endsWith('-'+task.scope) && notes.choiceGroup(n.id.split('-')[1])===task.group));
-    if(!clipped && result.reviewStatus) state.reviewStatus=result.reviewStatus==='paused'?'conflict':'pending';
-    if(!expand || (!state.reviewStatus && result.notes.length===1)) history.push(...result.notes.filter(n=>!clipped || !/^(learned|choice)-/.test(n.id)));
-    if(result.allowFallback && !expand && !clipped && q===words.join(' ') && !constraints.length && !installation && !otherStack &&
+    if(!clipped && !otherDatabase && result.reviewStatus) state.reviewStatus=result.reviewStatus==='paused'?'conflict':'pending';
+    if(!expand || (!state.reviewStatus && result.notes.length===1)) history.push(...result.notes.filter(n=>
+      (!clipped && !otherDatabase) || !/^(learned|choice)-/.test(n.id)));
+    if(allowGlobal && result.allowFallback && !expand && !clipped && !projectOnly(query) && q===words.join(' ') && !constraints.length && !installation && !otherStack &&
         !/\b(?:database|formatter|package manager|test runner|not|never|without|khong|instead|except)\b/.test(topic)) {
       const shared=notes.globalHints(root,q,provider);
       if(!shared.skipped && shared.notes.length) history.push({global:shared.notes[0].text});
@@ -283,7 +293,8 @@ export async function setup(ctx) {
           /\b(?:other than|rather than|khong phai|thay vi|don['’]t)\b/.test(query) || /(?:^|\s)đừng\b/iu.test(part.text.normalize('NFC'));
         if(uncertain) state.handled=true;
         state.reviewStatus=undefined;
-        state.hint = state.save || batch.length || uncertain ? undefined : lookup(root,drafts,query,e.sessionID,hintsCache,warn,provider,state);
+        const allowGlobal=msg.content.length===1 && part.text.trim().length<500;
+        state.hint = state.save || batch.length || uncertain ? undefined : lookup(root,drafts,query,e.sessionID,hintsCache,warn,provider,state,allowGlobal);
         state.resolved = true;
       }
       state.authorized=true;

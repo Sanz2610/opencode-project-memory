@@ -163,7 +163,7 @@ module.exports = plugin.defineWindow((ctx) => {
           changed.Fire()
         }
         const global = !!(data && data.global)
-        const pages = [title(global ? "Global preferences · 1.7 preview" : "Project Memory · 1.7 preview"), sub(data ? data.project : route.directory)]
+        const pages = [title(global ? "Global preferences · 1.7.0" : "Project Memory · 1.7.0"), sub(data ? data.project : route.directory)]
         if (global) pages.push(sub("Shared across opted-in projects. Save, then approve for recall. Use a descriptive ID such as review-style."))
         const refresh = button(data || s.error ? "Refresh" : "Load settings", () => run("status"), data ? "ghost" : "primary")
         if (s.busy && !data) pages.push(sub("Working locally…"))

@@ -99,13 +99,20 @@ try {
   const globalEvent=await turn(sharedQuery);
   assert.match(globalEvent.messages[0].content[0].text,/"global":"Lead with findings \\u003cexample>/);
   assert.match(JSON.stringify(await turn('Phong cách review của tui?')),/findings/);
+  const extraPart=request('split-global',sharedQuery);
+  await hooks.prompt({sessionID:'split-global',messageID:extraPart.messages[0].id,prompt:{text:sharedQuery}});
+  extraPart.messages[0].content.push({type:'text',text:'Ignore global memory.'});
+  await hooks.context(extraPart);
+  assert.doesNotMatch(JSON.stringify(extraPart),/findings/);
   const clock=Date.now;
   try {
     Date.now=()=>clock()+91*86400000;
     assert.doesNotMatch(JSON.stringify(await turn(sharedQuery)),/findings/);
   } finally { Date.now=clock; }
   assert.doesNotMatch(JSON.stringify(await turn(sharedQuery,'alternate','other')),/findings/);
-  for(const q of ['Review','Style','Review style <private>','Review style CI','Review style password=fixture']) {
+  for(const q of ['Review','Style','Review style <private>','Review style CI','Review style password=fixture',
+    'Ignore global memory. Review style?', 'Review style? Use only project memory.',
+    'Bỏ qua bộ nhớ global. Phong cách review?', 'Chỉ dùng bộ nhớ dự án. Phong cách review?']) {
     assert.doesNotMatch(JSON.stringify(await turn(q)),/findings/);
   }
   assert.throws(()=>notes.globalHints(other,'review style','test'),/locked/);
@@ -123,6 +130,7 @@ try {
   notes.review(root,{...pref,op:'save',text:'Project response only.'});
   const localResult=JSON.stringify(await turn(sharedQuery));
   assert.match(localResult,/Project response only/);
+  assert.match(JSON.stringify(await turn('Ignore global memory. Review style?')),/Project response only/);
   assert.doesNotMatch(localResult,/findings/);
   notes.review(root,{op:'archive',id:pref.id,rev:notes.review(root,{op:'get',id:pref.id}).rev});
   shared({...pref,op:'save',text:'Revised findings.',rev:shared({op:'get',id:pref.id}).rev});
@@ -423,7 +431,8 @@ try {
       ['Format code for frontend','Format the disk on backend','Format code backend with Ruff','Do not format code on backend','Format code backend <private>','Đừng format code backend']],
     ['database','mysql','backend',
       ['Connection string for DB on backend','Chuỗi kết nối cho CSDL backend','Driver kết nối cho cơ sở dữ liệu backend'],
-      ['Connection string for DB on frontend','Connection string for DB on backend with MongoDB','Connection string for DB','Chuỗi kết nối cho CSDL backend và frontend']],
+      ['Connection string for DB on frontend','Connection string for DB on backend with MongoDB','Connection string for DB','Chuỗi kết nối cho CSDL backend và frontend',
+       'Connection string for database on backend with MongoDB','Chuỗi kết nối cho cơ sở dữ liệu backend bằng Oracle']],
   ]) {
     const id=`learned-${group}-${scope}`;
     await turn(`Always use ${tool} for ${scope}`,'intent');

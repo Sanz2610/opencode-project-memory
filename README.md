@@ -2,7 +2,7 @@
 
 A personal and team research project on local memory for OpenCode V2 on Windows. We study how much project context is useful across sessions and what it costs to include it. Each Windows account has its own files. There is no shared team database.
 
-The 1.7 preview recalls relevant Markdown notes and recent edits. Optional [learning](LEARNING.md) drafts supported English and Vietnamese tool choices for local approval. Recognized changes pause outdated rules. Automatic recall uses up to two notes and 800 UTF-16 units of escaped JSON per request, plus a label and occasional status text. No separate model calls are made.
+Version 1.7.0 recalls relevant Markdown notes and recent edits. Optional [learning](LEARNING.md) drafts supported English and Vietnamese tool choices for local approval. Recognized changes pause outdated rules. Automatic recall uses up to two notes and 800 UTF-16 units of escaped JSON per request, plus a label and occasional status text. No separate model calls are made.
 
 See [Retrieval experiments](RETRIEVAL.md) for examples, limitations and token measurements.
 

@@ -1,6 +1,6 @@
 # Privacy and data flow
 
-This describes the **1.7 preview**. Local storage does not guarantee local inference. When you use a hosted model, assume it can receive recalled information.
+This describes **v1.7.0**. Local storage does not guarantee local inference. When you use a hosted model, assume it can receive recalled information.
 
 | Path | Data that may reach the model |
 | --- | --- |

@@ -74,10 +74,11 @@ module.exports = plugin.defineWindow((ctx) => {
       if (!data || state.key !== route.key) return
       request.project = data.project
       request.policy = data.policy
+      if (data.global) request.global = true
     }
     const details = previous.key === route.key && previous.details && action !== "lock"
     const keepSettings = details && data && !data.list && !data.note && !data.suggestions && !previous.edit &&
-      ["trust", "remove", "manual", "review", "learn", "suggest", "resize"].includes(action)
+      ["trust", "remove", "manual", "review", "learn", "suggest", "resize", "globalReview", "globalRecall"].includes(action)
     state = { key: route.key, busy: true, details, data: keepSettings ? data : null }
     const retain = previous.edit && (action === "save" || action === "resume")
     if (!retain) clearEditors()
@@ -100,7 +101,7 @@ module.exports = plugin.defineWindow((ctx) => {
       if (!result) result = { error: "Check Node.js 22+ on PATH, the global installation and Desktop process permission." }
       if (retain && action === "save" && result.error) {
         state = { key: route.key, data, edit: previous.edit, error: result.error }
-      } else if (retain && action === "resume" && result.policy && (result.policy.review || result.policy.manual) && result.project === data.project) {
+      } else if (retain && action === "resume" && result.policy && (data.global ? result.policy.globalReview : result.policy.review || result.policy.manual) && result.project === data.project) {
         state = { key: route.key, data, edit: previous.edit, error: previous.error }
       } else {
         clearEditors()
@@ -161,7 +162,9 @@ module.exports = plugin.defineWindow((ctx) => {
           s.pending = { text, action, args }
           changed.Fire()
         }
-        const pages = [title("Project Memory · 1.6.1"), sub(data ? data.project : route.directory)]
+        const global = !!(data && data.global)
+        const pages = [title(global ? "Global preferences · 1.7 preview" : "Project Memory · 1.7 preview"), sub(data ? data.project : route.directory)]
+        if (global) pages.push(sub("Shared across opted-in projects. Save, then approve for recall. Use a descriptive ID such as review-style."))
         const refresh = button(data || s.error ? "Refresh" : "Load settings", () => run("status"), data ? "ghost" : "primary")
         if (s.busy && !data) pages.push(sub("Working locally…"))
         else if (!data) {
@@ -177,7 +180,7 @@ module.exports = plugin.defineWindow((ctx) => {
           const raw = body.Text()
           const text = raw.replace(/[\r\n\u2028\u2029]+/g, " ").trim()
           const invalid = !text || text.length > 420 || (!note.rev && note.kind !== "checkpoint" && !name.Text().trim())
-          const kinds = ["decision", "lesson", "preference", "checkpoint"]
+          const kinds = global ? ["preference"] : ["decision", "lesson", "preference", "checkpoint"]
           if (s.error) pages.push(sub(s.error))
           pages.push(card([
             title(note.rev ? "Edit note" : "New note"),
@@ -190,7 +193,7 @@ module.exports = plugin.defineWindow((ctx) => {
             ui.field({ editor: body, w: "full", minH: 180, multiline: true, invalid: text.length > 420, placeholder: "Write a project note. Omit secrets." }),
             sub(text.length + " / 420  ·  " + (text.length > 420 ? "Shorten the note to save." : "Line breaks are saved as spaces.")),
             row([button("Cancel", () => { clearEditors(); s.edit = null; changed.Fire() }),
-              button("Save", () => ask("Save this note for trusted providers?\n\n" + text, "save", {
+              button("Save", () => ask((global ? "Save as an unapproved global preference?" : "Save this note for trusted providers?") + "\n\n" + text, "save", {
                 id: note.kind === "checkpoint" ? "checkpoint" : name.Text(), text,
                 kind: note.kind, rev: note.rev, code: note.code, provider: route.provider, page: note.rev ? data.page : 1,
               }), "primary", invalid)]),
@@ -222,7 +225,10 @@ module.exports = plugin.defineWindow((ctx) => {
               s.edit = { ...n }
               changed.Fire()
             }, "primary"))
-            if (n.kind !== "checkpoint") actions.push(button(n.proposal ? "Keep " + n.previous : pendingRule ? "Approve" : "Reconfirm", () => ask("Confirm this rule for trusted providers? " + n.text, "confirm", target)))
+            if (global) actions.push(button(n.confirmed ? "Reconfirm" : "Approve", () => ask("Allow this preference for 90 days in all projects with global recall enabled for a provider? " + n.text, "confirm", target)))
+            else if (n.kind !== "checkpoint") actions.push(button(n.proposal ? "Keep " + n.previous : pendingRule ? "Approve" : "Reconfirm", () => ask("Confirm this rule for trusted providers? " + n.text, "confirm", target)))
+            if (!global && n.kind === "preference" && data.policy.globalReview) actions.push(button("Copy to Global", () =>
+              ask("Copy this preference to Global for separate approval? The project note stays here. " + n.text, "copyPreference", target)))
             actions.push(button("Archive", () => ask("Archive " + n.id + "?", "archive", target)))
           }
           if (pendingRule) pages.push(sub(n.needsReview ? "Conflicting instruction detected. The old rule below is paused. Edit or archive it if superseded." : "Pending approval · excluded from recall."))
@@ -236,10 +242,10 @@ module.exports = plugin.defineWindow((ctx) => {
           const page = data.page
           const nav = [button("Dashboard", () => run("status")),
             button(archived ? "Active" : "Archived", () => run("list", { archived: !archived }))]
-          if (!archived) nav.push(button("New note", () => { s.edit = { kind: "decision" }; changed.Fire() }, "primary"))
+          if (!archived) nav.push(button("New note", () => { s.edit = { kind: global ? "preference" : "decision" }; changed.Fire() }, "primary"))
           pages.push(row(nav), title(archived ? list.total + " archived" : list.total + " / " + data.capacity + " active"))
           if (s.notice) pages.push(sub(s.notice))
-          if (!list.total) pages.push(sub(archived ? "No archived notes." : "Choose New note to save your first project rule."))
+          if (!list.total) pages.push(sub(archived ? "No archived notes." : "Choose New note to create a note."))
           if (list.skipped) pages.push(sub("Unreadable notes on this page: " + list.skipped))
           for (const n of list.notes) {
             if (!archived && n.preview) {
@@ -254,7 +260,7 @@ module.exports = plugin.defineWindow((ctx) => {
               actions.push(button("Edit", () => run("editNote", { id: n.id, page }), "ghost"))
             }
             pages.push(ui.col({ gap: 4 }, [row(actions),
-              sub(n.kind + " · " + n.date + (n.confirmed ? " · confirmed" : n.needsReview ? " · conflict" : n.id.startsWith("learned-") ? " · pending" : "")),
+              sub(n.kind + " · " + n.date + (n.confirmed ? " · confirmed" : n.needsReview ? " · conflict" : global || n.id.startsWith("learned-") ? " · pending" : "")),
             ]))
           }
           const steps = []
@@ -293,6 +299,8 @@ module.exports = plugin.defineWindow((ctx) => {
           const controls = [button(s.details ? "Hide settings" : "Settings", () => { s.details = !s.details; s.setting = null; changed.Fire() }, s.details ? "primary" : "neutral"), refresh]
           if (s.busy) controls.push(sub("Saving…"))
           pages.push(row(controls))
+          if (policy.globalReview) pages.push(row([button("Global preferences", () => run("list", { global: true }), "outline")]))
+          if (trusted && policy.global && policy.global.includes(provider)) pages.push(sub("Global recall allowed · " + provider))
           if (review) pages.push(card(notes),card(auto))
           else pages.push(card(auto),card(notes))
           if (s.details) {
@@ -315,6 +323,16 @@ module.exports = plugin.defineWindow((ctx) => {
                 suggest ? "Stop suggestions" : "Enable suggestions", suggest ? "Stop collecting suggestions? Existing ones expire after seven days." :
                   "Queue repeated choices on " + provider + " for local review? Only approved notes enter recall.", { provider }),
             ]))
+            if (!data.invalid) {
+              const shared = !!(trusted && policy.global && policy.global.includes(provider))
+              const prefs = [setting("Global review", policy.globalReview, "Manage shared preferences locally from this folder.", "globalReview",
+                policy.globalReview ? "Disable global review" : "Enable global review",
+                policy.globalReview ? "Disable local management here? Recall permissions stay unchanged." : "Allow this dashboard to read and edit preferences shared across projects?")]
+              if (trusted) prefs.push(setting("Global recall", shared, "Only approved preferences, when project recall has no match.", "globalRecall",
+                shared ? "Stop global recall" : "Enable global recall", shared ? "Stop sharing preferences with " + provider + " here?" :
+                  "Share relevant approved global preferences with " + provider + " in this folder?", { provider }))
+              pages.push(card(prefs))
+            }
             if (providers.length) {
               const grants = [title("Trusted providers")]
               grants.push(row(providers.map(id => button("Remove " + id, () => ask("Remove " + id + " from automatic access?", "remove", { provider: id }), "outline"))))
@@ -331,7 +349,7 @@ module.exports = plugin.defineWindow((ctx) => {
               }, count === data.capacity ? "primary" : "outline"))),
             ]))
           }
-          if (data.invalid || review || providers.length) pages.push(row([button("Lock all", () =>
+          if (data.invalid || review || providers.length || policy.globalReview) pages.push(row([button("Lock all", () =>
             ask("Revoke all project grants, including local review? Notes stay on disk.", "lock"), "outline")]))
         }
         return ui.col({ w: "full", h: "full", scrollY: true, gap: 12, pad: 14 }, pages)

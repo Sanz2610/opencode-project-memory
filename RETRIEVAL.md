@@ -1,0 +1,33 @@
+# Retrieval experiments: 1.7 preview
+
+The hook uses local rules and term frequencies. It makes no embedding or background model request. Interactive search is unchanged.
+
+## Scope and relevance
+
+When at least three candidates match, strong matches get a small bonus for terms found in at most half of the candidates. This helps distinguish “SQLite billing” from many generic “SQLite migration” notes. The bonus is bounded by one point. A second generic note can be omitted. Exact IDs, confirmations, conflict checks and age still matter.
+
+For indirect requests the hook recognizes a small set of English and Vietnamese actions with a single explicit scope. Examples:
+
+| Request | Category and scope |
+| --- | --- |
+| Restore dependencies in continuous integration | Package manager, CI |
+| Chạy bộ kiểm thử cho frontend | Test runner, frontend |
+| Format the code for back end | Formatter, backend |
+| Chuỗi kết nối cho CSDL backend | Database, backend |
+
+Expansion searches for an existing reviewed choice. It cannot infer a new tool or grant approval. Missing scopes, multiple scopes, competing tools and other ecosystems can prevent expansion. These patterns have limited vocabulary and can miss paraphrases or misunderstand negation. Direct keyword search still applies when expansion is skipped.
+
+Global recall is a fallback. It requires a separate provider grant, a complete short query, no overlapping project terms, no project result or review status, and no unreadable project notes. Resume requests bypass it. The preference must have a strong match including a meaningful ID term and be approved less than 90 days ago. Equal top scores return nothing. A relevant preference can be missed, particularly with generic IDs or unrelated overlapping words. Semantic conflicts without shared words can escape detection. Keep project decisions in the project store.
+
+## Token measurements
+
+Two isolated Windows OpenCode 2.7.0 sessions sent synthetic prompts to a local fixture. `host-test.cjs` measures the additional tokens in the last user message relative to plain text with `js-tiktoken` 1.0.21 (`o200k_base`). The shorter warning retains the untrusted-data boundary.
+
+| 100 turns | Previous baseline | Preview | Change |
+| --- | ---: | ---: | ---: |
+| `--long-session`, 40 single-note hits | 2,520 | 2,280 | −9.5% |
+| `--dense-session`, 100 two-note hits | 9,400 | 8,800 | −6.4% |
+
+Both runs retained the expected hit patterns and showed zero previous hints in earlier user messages. These figures measure added hint tokens for these fixtures. They exclude status notices, answers, tool output and other context. Real tokenizers and hit rates vary.
+
+Run `node isolation-test.cjs` first. `auto-test.mjs` covers indirect requests, privacy, project precedence, shared approval, expiry and revocation. `scale-test.cjs` checks ranking at 40, 100 and 200 notes. `panel-test.cjs` exercises the simulated dashboard with isolated real storage.

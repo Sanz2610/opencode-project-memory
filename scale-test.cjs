@@ -57,4 +57,7 @@ try {
   put('policy-2','mode=staging');
   assert.deepEqual(hints('mode production'),[]);
   assert.deepEqual(hints('policy 199').map(x=>x.id),['policy-199']);
+  put('policy-0','SQLite billing defaults.');
+  // All candidates hit two terms; only one identifies the requested module.
+  assert.deepEqual(hints('sqlite migration billing').map(x=>x.id),['policy-0']);
 } finally { profile.cleanup(tmp); }

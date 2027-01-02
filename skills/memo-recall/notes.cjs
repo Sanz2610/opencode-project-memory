@@ -23,7 +23,7 @@ const words = s => (s.match(token) || []).map(fold).filter(Boolean);
 const prefix = (t, word) => t.length >= 4 && /^[a-z]+$/.test(t) && word.startsWith(t);
 const shortTech = new Set('api aws bun c# c++ cli css deno dns git html http java json jwt node npm php pnpm rest ruby rust sql ssh tsx vite vue wasm yaml yarn'.split(' '));
 // Rank only automatic hints; interactive searches still cover old notes.
-function selectHints(rows, terms) {
+function selectHints(rows, terms, global=false) {
   const now = Date.now();
   const ranked = [];
   // Index both sides once, including old rules that are not themselves eligible.
@@ -58,22 +58,36 @@ function selectHints(rows, terms) {
     const hits = terms.filter(t=>ids.includes(t)||body.has(t));
     const direct = ids.every(t=>terms.includes(t));
     const strong = direct || hits.length>=2;
+    if(global && (kind!=='preference' || !confirmed || age>=90 || !strong ||
+        !hits.some(t=>ids.includes(t) && (t.length>=5 || shortTech.has(t))))) continue;
     const half = kind==='lesson'?45:90;
     if (!strong && (age>=half*2 || !hits.some(t=>ids.includes(t)||t.length>=5||shortTech.has(t)))) continue;
     const rank = hits.length*4 + Number(direct)*2 + 2**(-age/half);
-    ranked.push({id,date,text,rank,strong,trust:confirmed && age<90 && hits.length>0});
+    ranked.push({id,date,text,rank,strong,hits,direct,trust:confirmed && age<90 && hits.length>0});
+  }
+  // Prefer a distinguishing term over boilerplate shared by most candidates.
+  // Keep the bonus below a direct ID match or one extra matching term.
+  if(!global && ranked.length>=3) {
+    const frequency=new Map();
+    for(const r of ranked) for(const t of r.hits) frequency.set(t,(frequency.get(t)||0)+1);
+    for(const r of ranked) if(r.strong) {
+      const specific=r.hits.filter(t=>frequency.get(t)*2<=ranked.length);
+      if(specific.length) r.rank+=1/Math.min(...specific.map(t=>frequency.get(t)));
+      else r.generic=!r.direct && !r.trust;
+    }
   }
   ranked.sort((a,b)=>b.rank-a.rank||a.id.localeCompare(b.id));
   const exact=ranked.find(r=>r.id===terms.join('-'));
   const trusted=ranked.find(r=>r.trust && (r.strong || !ranked[0].strong));
   const first=trusted || exact || ranked[0];
   if (!first) return [];
+  if(global && ranked[1]?.rank===first.rank) return [];
   // Do not choose an arbitrary subset of a tied group based on filename.
   if (!trusted && !exact && ranked[first.strong?2:1]?.rank===first.rank) return [];
-  const rest=ranked.filter(r=>r.strong && r.text!==first.text);
+  const rest=ranked.filter(r=>r.strong && r.text!==first.text && (!r.generic || first.generic));
   const second=exact===first ? undefined : exact ||
     (rest[0]?.rank===rest[1]?.rank && !rest[0]?.trust ? undefined : rest[0]);
-  return [first,second].filter(Boolean).map(({id,date,text,trust})=>
+  return [first,global?undefined:second].filter(Boolean).map(({id,date,text,trust})=>
     ({id,date,text,...(trust?{confirmed:true}:{})}));
 }
 
@@ -284,6 +298,7 @@ function suggestions(home,provider,action,items=[],writable) {
     try {fs.renameSync(tmp,file);} finally {fs.rmSync(tmp,{force:true});}
   });
 }
+const globalStore=Symbol('global preferences');
 function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1, suggestionCode, replacement,
   archived = false, mode = 'brief', quarantine = false } = {}, directory = process.cwd(), hintsCache, automatic) {
   const cwd = fs.realpathSync(directory);
@@ -298,16 +313,24 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1, s
   check(process.env.LOCALAPPDATA && path.isAbsolute(process.env.LOCALAPPDATA), 'Missing Windows LOCALAPPDATA.');
   const base = path.join(process.env.LOCALAPPDATA, 'OpenCodeNotes');
   const key = hash(process.platform === 'win32' ? project.toLowerCase() : project);
-  const home = path.join(base, key);
+  const projectHome = path.join(base, key);
+  const global=automatic?.store===globalStore;
+  const home = global ? path.join(base,'global-preferences') : projectHome;
   const bin = path.join(home, 'archive');
   const folder = archived ? bin : home;
   const scope = rel || '.';
   for (const p of [base, home, bin]) inspect(p);
   if (op === 'where' && automatic) return { project, home };
-  const rights=require('./access.cjs')(home,automatic?.provider);
+  const permissions=()=>require('./access.cjs')(projectHome,automatic?.provider);
+  const rights=permissions();
   const capturing=automatic?.intent===learning;
   const reviewing=automatic?.intent===review;
-  check(capturing ? rights.learn : reviewing ? rights.review : automatic ? rights.auto : rights.manual,
+  if(global) {
+    check(reviewing ? rights.globalReview && ['list','get','save','confirm','archive','restore'].includes(op)
+      : rights.global && op==='find' && mode==='hints','Global memory locked.');
+    check(!suggestionCode && !replacement && !/^(learned-|choice-|checkpoint$)/.test(id) &&
+      (op!=='save' || kind==='preference'),'Invalid global preference.');
+  } else check(capturing ? rights.learn : reviewing ? rights.review : automatic ? rights.auto : rights.manual,
     automatic ? 'Project memory locked. Check dashboard permissions.' : 'Manual access locked by preference. Automatic recall is separate. Do not request broader access or retry.');
   if (op === 'where') return { project, home };
   const limit=mode==='hints' ? capacity(home) : undefined;
@@ -454,7 +477,12 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1, s
       else if (terms.some(t => [...tokens].some(w => prefix(t,w)))) partial.push({...note,score:0});
     }
     if (op === 'list') return { scope, total: all.length, skipped, notes: rows, issues };
-    if (mode==='hints') return {scope, skipped, notes:selectHints(rows,terms),...(reviewStatus?{reviewStatus}:{})};
+    if (mode==='hints') {
+      const result={scope, skipped, notes:selectHints(rows,terms,global),...(reviewStatus?{reviewStatus}:{})};
+      if(!global && rights.global && !result.notes.length && !skipped && !reviewStatus &&
+          !rows.some(n=>words(n.id+' '+n.text).some(w=>terms.includes(w)))) result.allowFallback=true;
+      return result;
+    }
     const fallback = !rows.length && partial.length > 0;
     if (fallback) rows.push(...partial);
     const key = q.trim().toLowerCase();
@@ -482,8 +510,8 @@ function run({ op = 'find', root = '.', q = '', id, kind, text, rev, page = 1, s
   const lock = path.join(home, '.writing');
   const release = acquire(lock);
   try {
-    const currentAccess=require('./access.cjs')(home,automatic?.provider);
-    check(capturing ? currentAccess.learn && automatic.writable() : reviewing ? currentAccess.review : currentAccess.manual,'Project memory locked.');
+    const currentAccess=permissions();
+    check(global ? currentAccess.globalReview : capturing ? currentAccess.learn && automatic.writable() : reviewing ? currentAccess.review : currentAccess.manual,'Project memory locked.');
     if(capturing) {
       const scopes=automatic.scope?[automatic.scope,'project']:automatic.exception?['project']:['ci','frontend','backend','windows','linux','project'];
       let conflict=false;
@@ -595,6 +623,8 @@ module.exports.observation=observation;
 module.exports.choiceGroup=code=>Object.keys(choices).find(group=>choices[group].includes(code.split(':')[0]));
 module.exports.suggestions=suggestions;
 module.exports.review=(project,args)=>run({...args,root:'.'},project,undefined,{intent:review});
+module.exports.globalReview=(project,args)=>run({...args,root:'.'},project,undefined,{intent:review,store:globalStore});
+module.exports.globalHints=(project,q,provider)=>run({op:'find',mode:'hints',q},project,undefined,{provider,store:globalStore});
 module.exports.canLearn=raw=>!!(explicitRule(raw)||withdrawal(raw));
 const choiceTerms=new Set(['ci','frontend','backend','windows','linux',...Object.values(choices).flat()]);
 module.exports.hasChoiceTerm=term=>choiceTerms.has(term);

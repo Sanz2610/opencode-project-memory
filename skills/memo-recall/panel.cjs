@@ -14,7 +14,7 @@ function dispatch(request) {
   if (!local(project)) throw Error('Project changed.');
   if (action==='available') {
     const grants=access.read(home);
-    return {available:!!(grants?.manual || grants?.review || grants?.providers.length)};
+    return {available:!!(grants?.manual || grants?.review || grants?.globalReview || grants?.providers.length)};
   }
   if (action!=='status' && expected!==project) throw Error('Project changed.');
   const dirs=[home,path.join(os.homedir(),'.config','opencode')];
@@ -27,6 +27,15 @@ function dispatch(request) {
       mode:flag('memo.off')?'off':flag('memo.readonly')?'read-only':'normal'};
   }
   if (action==='status') return status();
+  if(request.global===true) {
+    if(!['list','get','save','confirm','archive','restore'].includes(action)) throw Error('Invalid global action.');
+    const globalCall=args=>notes.globalReview(project,args);
+    const view={...status(),global:true,capacity:100};
+    if(action==='get') return {...view,note:globalCall({op:'get',id,archived}),archived,page};
+    if(action==='save') globalCall({op:'save',kind:'preference',id,text:request.text,rev});
+    else if(action!=='list') globalCall({op:action,id,rev});
+    return {...view,list:globalCall({op:'list',archived,page}),archived,page};
+  }
   if (['suggestions','dismiss'].includes(action)) {
     if(action==='dismiss') notes.suggestions(home,provider,'dismiss',[request.code]);
     const suggestions=notes.suggestions(home,provider,'list').map(item=>({
@@ -38,7 +47,7 @@ function dispatch(request) {
     access.resize(home,request.count);
     return status();
   }
-  if (['trust','remove','manual','lock','learn','review','suggest'].includes(action)) {
+  if (['trust','remove','manual','lock','learn','review','suggest','globalRecall','globalReview'].includes(action)) {
     if (policy===undefined) throw Error('Refresh required.');
     const next={version:1,manual:policy?.manual??false,providers:policy?.providers??[]};
     if (action==='lock') {
@@ -48,14 +57,18 @@ function dispatch(request) {
       if (status().invalid) throw Error('Reset invalid policy first.');
       let learn=policy?.learn??[];
       let suggest=policy?.suggest??[];
+      let global=policy?.global??[];
+      if(policy?.globalReview) next.globalReview=true;
       if(policy?.review) next.review=true;
       if(action==='review') next.review=!next.review;
       else if (action==='manual') next.manual=!next.manual;
-      else if (action==='learn' || action==='suggest') {
+      else if(action==='globalReview') next.globalReview=!next.globalReview;
+      else if (action==='learn' || action==='suggest' || action==='globalRecall') {
         if (!access.validID(provider) || !next.providers.includes(provider)) throw Error('Untrusted provider.');
         const toggle=list=>list.includes(provider)?list.filter(id=>id!==provider):[...list,provider];
         if(action==='learn') learn=toggle(learn);
-        else suggest=toggle(suggest);
+        else if(action==='suggest') suggest=toggle(suggest);
+        else global=toggle(global);
       }
       else {
         if (!access.validID(provider)) throw Error('Invalid provider.');
@@ -63,14 +76,22 @@ function dispatch(request) {
         if (action==='trust') next.providers.push(provider);
         if (action==='remove') learn=learn.filter(id=>id!==provider);
         if (action==='remove') suggest=suggest.filter(id=>id!==provider);
+        if (action==='remove') global=global.filter(id=>id!==provider);
       }
       if (learn.length) next.learn=learn;
       if (suggest.length) next.suggest=suggest;
+      if (global.length) next.global=global;
     }
     access.write(home,next,policy);
     return status();
   }
   const call=args=>notes.review(project,args);
+  if(action==='copyPreference') {
+    const source=call({op:'get',id});
+    if(source.kind!=='preference' || source.rev!==rev) throw Error('Preference revision mismatch.');
+    notes.globalReview(project,{op:'save',kind:'preference',id,text:source.text});
+    return {...status(),global:true,capacity:100,list:notes.globalReview(project,{op:'list'}),archived:false,page:1};
+  }
   if(action==='approveDraft') {
     const draft=call({op:'get',id});
     if(archived || !id.startsWith('learned-') || draft.confirmed || draft.needsReview ||

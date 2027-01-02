@@ -147,7 +147,7 @@ module.exports = plugin.defineWindow((ctx) => {
         const s = state.key === key ? state : {}
         const data = s.data
         const title = text => ui.text(text, { size: 15, weight: "semibold", wrap: true })
-        const row = children => ui.row({ gap: 6, wrap: true }, children)
+        const row = children => ui.row({ gap: 6, wrap: true, align: "center" }, children)
         const card = children => ui.col({ w: "full", gap: 9, pad: 12, radius: 10, fill: "bg-base" }, children)
         const button = (text, fn, variant = "neutral", disabled = false) => ui.button({
           text, variant, disabled: !!s.busy || disabled, size: "normal", onPress: view.Handler(() => {

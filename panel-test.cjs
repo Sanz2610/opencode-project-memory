@@ -46,7 +46,13 @@ async function test() {
     },
     AddCommand:c=>command=c,AddPanel:p=>panel=p,
   };
-  const ui={col:(_,items)=>items,row:(_,items)=>items,button:b=>b,text:text=>({text}),field:props=>{
+  const ui={col:(_,items)=>items,row:(props,items)=>{
+    if(items.some(item=>item.onPress) && items.some(item=>item.text && !item.onPress)){
+      assert.equal(props.align,'center','Center labels beside controls');
+      assert.equal(props.wrap,true,'Allow controls to wrap on narrow panels');
+    }
+    return items;
+  },button:b=>b,text:text=>({text}),field:props=>{
     // Desktop rejects string sizes on fields, even though buttons accept them.
     if(props.size!==undefined) assert.equal(typeof props.size,'number','field size must be a number');
     return {field:props};
@@ -129,6 +135,10 @@ async function test() {
   assert.ok(invoke({project:tmp,action:'manual',policy:status.policy}).error);
   await confirm('Enable suggestions');
   assert.ok(button('Stop suggestions'));
+  await confirm('Stop suggestions');
+  assert.ok(button('Hide settings') && button('Enable suggestions'));
+  await confirm('Enable suggestions');
+  assert.ok(button('Hide settings') && button('Stop suggestions'));
   await confirm('Enable local review');
   assert.ok(button('Disable local review'));
   assert.equal(invoke({action:'status'}).policy.manual,false);

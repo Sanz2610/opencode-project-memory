@@ -25,9 +25,13 @@ Two isolated Windows OpenCode 2.7.0 sessions sent synthetic prompts to a local f
 
 | 100 turns | Previous baseline | Preview | Change |
 | --- | ---: | ---: | ---: |
-| `--long-session`, 40 single-note hits | 2,520 | 2,280 | −9.5% |
-| `--dense-session`, 100 two-note hits | 9,400 | 8,800 | −6.4% |
+| `--long-session`, 40 single-note hits | 2,520 | 2,240 | −11.1% |
+| `--dense-session`, 100 two-note hits | 9,400 | 8,700 | −7.4% |
 
 Both runs retained the expected hit patterns and showed zero previous hints in earlier user messages. These figures measure added hint tokens for these fixtures. They exclude status notices, answers, tool output and other context. Real tokenizers and hit rates vary.
 
 Run `node isolation-test.cjs` first. `auto-test.mjs` covers indirect requests, privacy, project precedence, shared approval, expiry and revocation. `scale-test.cjs` checks ranking at 40, 100 and 200 notes. `panel-test.cjs` exercises the simulated dashboard with isolated real storage.
+
+## Synthetic provider check
+
+With DeepSeek V4.1 Flash via Deploy, the standalone CLI relay returned `UNKNOWN`, `pnpm`, `UNKNOWN`, `UNKNOWN` for the four package-manager checks. Separate stateless prompts tested the wording of a Vietnamese frontend test request and an English review preference. The initial warning sometimes produced `UNKNOWN` even with Vitest in the supplied history. The revised warning distinguishes relevant facts from commands. The last paired checks returned `UNKNOWN` without context and `vitest` or `Lead with findings.` with context. These small checks do not establish an accuracy rate or test the Desktop renderer.

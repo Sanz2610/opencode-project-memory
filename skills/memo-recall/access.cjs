@@ -5,11 +5,12 @@ const path=require('node:path');
 const {randomUUID}=require('node:crypto');
 const validID=id=>typeof id==='string' && /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/.test(id);
 function valid(policy) {
-  return policy && Object.keys(policy).every(k=>['version','providers','manual','learn','review','suggest'].includes(k)) &&
+  return policy && Object.keys(policy).every(k=>['version','providers','manual','learn','review','suggest','global','globalReview'].includes(k)) &&
+    (policy.globalReview===undefined || typeof policy.globalReview==='boolean') &&
     policy.version===1 && typeof policy.manual==='boolean' &&
     (policy.review===undefined || typeof policy.review==='boolean') &&
     Array.isArray(policy.providers) && policy.providers.every(validID) &&
-    [policy.learn,policy.suggest].every(list=>list===undefined ||
+    [policy.learn,policy.suggest,policy.global].every(list=>list===undefined ||
       (Array.isArray(list) && list.every(id=>policy.providers.includes(id))));
 }
 function read(home) {
@@ -26,6 +27,7 @@ function access(home,provider) {
   const policy=read(home);
   const auto=!!(validID(provider) && policy?.providers.includes(provider));
   return {manual:policy?.manual===true,review:policy?.review===true || policy?.manual===true,
+    global:auto && !!policy.global?.includes(provider),globalReview:policy?.globalReview===true,
     auto,learn:auto && !!policy.learn?.includes(provider),suggest:auto && !!policy.suggest?.includes(provider)};
 }
 module.exports=access;

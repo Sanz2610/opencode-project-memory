@@ -24,6 +24,27 @@ try {
   const backup=install(dest,'update').split('backup: ')[1];
   assert.equal(fs.readFileSync(path.join(backup,'commands','recall.md'),'utf8'),'older version');
   install(dest,'check');
+  const version=JSON.parse(fs.readFileSync(path.join(dest,'plugins/project-memory/package.json'),'utf8')).version;
+  const panel=path.join(dest,'plugins/project-memory-panel');
+  assert.ok(fs.readFileSync(path.join(panel,'plugin.toml'),'utf8').includes(`version = "${version}"`));
+  assert.ok(fs.readFileSync(path.join(panel,'init.js'),'utf8').includes(`Project Memory · ${version}"`));
+  // Upgrade a populated legacy project without adding global permissions.
+  const notes=require(path.join(dest,'skills/memo-recall/notes.cjs'));
+  const grants=require(path.join(dest,'skills/memo-recall/access.cjs'));
+  const legacy=path.join(temp,'legacy-project');
+  fs.mkdirSync(legacy);
+  const {home}=notes.inProject(legacy,{op:'where'});
+  const oldPolicy={version:1,manual:false,providers:['fixture'],review:true,learn:['fixture'],suggest:['fixture']};
+  grants.write(home,oldPolicy);
+  notes.review(legacy,{op:'save',kind:'preference',id:'review-style',text:'Review fixture.'});
+  const oldNote=notes.review(legacy,{op:'get',id:'review-style'});
+  fs.writeFileSync(path.join(panel,'init.js'),'// synthetic older panel');
+  install(dest,'update');
+  install(dest,'check');
+  assert.deepEqual(grants.read(home),oldPolicy);
+  assert.deepEqual(notes.review(legacy,{op:'get',id:'review-style'}),oldNote);
+  assert.throws(()=>notes.globalReview(legacy,{op:'list'}),/locked/);
+  assert.throws(()=>notes.globalHints(legacy,'review style','fixture'),/locked/);
   const env=profile.env();
   const access=path.join(dest,'skills/memo-recall/access.cjs');
   const cli=path.join(dest,'skills/memo-recall/cli.cjs');

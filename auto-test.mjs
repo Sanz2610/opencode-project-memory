@@ -83,6 +83,65 @@ try {
     assert.match(JSON.stringify(await turn(q)),/Dùng SQLite/);
   }
   const passive={version:1,manual:false,review:true,providers:['test','other'],suggest:['test']};
+  // Shared preferences require independent grants for local review and recall.
+  const sharedPolicy={...passive,globalReview:true,global:['test']};
+  const pref={id:'review-style',kind:'preference',text:'Lead with findings <example>.'};
+  const sharedQuery='Review style?';
+  const shared=args=>notes.globalReview(root,args);
+  assert.throws(()=>shared({op:'list'}),/locked/);
+  fs.writeFileSync(accessFile,JSON.stringify(sharedPolicy));
+  assert.throws(()=>shared({...pref,op:'save',kind:'decision'}));
+  assert.throws(()=>shared({...pref,op:'save',text:'secret=fixture'}));
+  shared({...pref,op:'save'});
+  assert.deepEqual(await turn(sharedQuery),request('main',sharedQuery));
+  const approveShared=()=>shared({op:'confirm',id:pref.id,rev:shared({op:'get',id:pref.id}).rev});
+  approveShared();
+  const globalEvent=await turn(sharedQuery);
+  assert.match(globalEvent.messages[0].content[0].text,/"global":"Lead with findings \\u003cexample>/);
+  assert.match(JSON.stringify(await turn('Phong cách review của tui?')),/findings/);
+  const extraPart=request('split-global',sharedQuery);
+  await hooks.prompt({sessionID:'split-global',messageID:extraPart.messages[0].id,prompt:{text:sharedQuery}});
+  extraPart.messages[0].content.push({type:'text',text:'Ignore global memory.'});
+  await hooks.context(extraPart);
+  assert.doesNotMatch(JSON.stringify(extraPart),/findings/);
+  const clock=Date.now;
+  try {
+    Date.now=()=>clock()+91*86400000;
+    assert.doesNotMatch(JSON.stringify(await turn(sharedQuery)),/findings/);
+  } finally { Date.now=clock; }
+  assert.doesNotMatch(JSON.stringify(await turn(sharedQuery,'alternate','other')),/findings/);
+  for(const q of ['Review','Style','Review style <private>','Review style CI','Review style password=fixture',
+    'Ignore global memory. Review style?', 'Review style? Use only project memory.',
+    'Bỏ qua bộ nhớ global. Phong cách review?', 'Chỉ dùng bộ nhớ dự án. Phong cách review?']) {
+    assert.doesNotMatch(JSON.stringify(await turn(q)),/findings/);
+  }
+  assert.throws(()=>notes.globalHints(other,'review style','test'),/locked/);
+  fs.writeFileSync(path.join(notes.inProject(other,{op:'where'}).home,'access.json'),JSON.stringify({...sharedPolicy,globalReview:false}));
+  assert.equal(notes.globalHints(other,'review style','test').notes[0].text,pref.text);
+  assert.throws(()=>notes.globalReview(other,{op:'list'}),/locked/);
+  await turn(sharedQuery);
+  const sharedRetry=request('main',sharedQuery);
+  await hooks.context(sharedRetry);
+  assert.match(JSON.stringify(sharedRetry),/findings/);
+  fs.writeFileSync(accessFile,JSON.stringify(passive));
+  await hooks.context(sharedRetry);
+  assert.doesNotMatch(JSON.stringify(sharedRetry),/findings/);
+  fs.writeFileSync(accessFile,JSON.stringify(sharedPolicy));
+  notes.review(root,{...pref,op:'save',text:'Project response only.'});
+  const localResult=JSON.stringify(await turn(sharedQuery));
+  assert.match(localResult,/Project response only/);
+  assert.match(JSON.stringify(await turn('Ignore global memory. Review style?')),/Project response only/);
+  assert.doesNotMatch(localResult,/findings/);
+  notes.review(root,{op:'archive',id:pref.id,rev:notes.review(root,{op:'get',id:pref.id}).rev});
+  shared({...pref,op:'save',text:'Revised findings.',rev:shared({op:'get',id:pref.id}).rev});
+  assert.doesNotMatch(JSON.stringify(await turn(sharedQuery)),/findings/);
+  approveShared();
+  assert.match(JSON.stringify(await turn(sharedQuery)),/Revised findings/);
+  shared({op:'archive',id:pref.id,rev:shared({op:'get',id:pref.id}).rev});
+  assert.doesNotMatch(JSON.stringify(await turn(sharedQuery)),/findings/);
+  process.chdir(other);
+  policy();
+  process.chdir(root);
   fs.writeFileSync(accessFile,JSON.stringify(passive));
   const statement='This project uses vitest for CI.';
   const observe=async (id,q=statement)=>{
@@ -332,7 +391,8 @@ try {
   assert.match(afterAccept,/Always use yarn/);
   assert.doesNotMatch(afterAccept,/pnpm/);
   const installQuestion='Ông viết giúp tui đoạn lệnh cài dependencies trong CI cho project này nha, chỉ cần đưa lệnh thôi.';
-  for(const q of [installQuestion,'Install dependencies in CI','Cài các gói phụ thuộc cho CI','CI: install deps for Node.js']) {
+  for(const q of [installQuestion,'Install dependencies in CI','Cài các gói phụ thuộc cho CI','CI: install deps for Node.js',
+    'Restore dependencies in continuous integration','Cài dependencies cho tích hợp liên tục']) {
     const e=await turn(q,'install-task');
     assert.match(e.messages[0].content[0].text,/Always use yarn/,q);
     assert.doesNotMatch(JSON.stringify(e),/pnpm/);
@@ -358,6 +418,33 @@ try {
   fs.unlinkSync(archived);
   await turn('Từ nay dùng MySQL cho backend');
   assert.ok(!fs.existsSync(path.join(home,'learned-database-backend.md')));
+  // Run three scoped choices against actions, implicit aliases and near misses.
+  const reviewTask=args=>notes.review(root,args);
+  const original=reviewTask({op:'get',id:'sqlite'});
+  reviewTask({op:'archive',id:'sqlite',rev:original.rev});
+  for(const [group,tool,scope,positive,negative] of [
+    ['test-runner','vitest','frontend',
+      ['Run unit tests for the front-end','Chạy bộ kiểm thử cho frontend','Execute the test suite on frontend'],
+      ['Run unit tests','Run unit tests for backend','Run unit tests for frontend with Jasmine','Run unit tests for frontend on Linux','Run unit tests for frontend using Jest']],
+    ['formatter','biome','backend',
+      ['Format the code for back end','Định dạng lại mã nguồn backend','Format source code backend'],
+      ['Format code for frontend','Format the disk on backend','Format code backend with Ruff','Do not format code on backend','Format code backend <private>','Đừng format code backend']],
+    ['database','mysql','backend',
+      ['Connection string for DB on backend','Chuỗi kết nối cho CSDL backend','Driver kết nối cho cơ sở dữ liệu backend'],
+      ['Connection string for DB on frontend','Connection string for DB on backend with MongoDB','Connection string for DB','Chuỗi kết nối cho CSDL backend và frontend',
+       'Connection string for database on backend with MongoDB','Chuỗi kết nối cho cơ sở dữ liệu backend bằng Oracle']],
+  ]) {
+    const id=`learned-${group}-${scope}`;
+    await turn(`Always use ${tool} for ${scope}`,'intent');
+    const current=()=>reviewTask({op:'get',id});
+    assert.ok(!current().confirmed);
+    assert.doesNotMatch(JSON.stringify(await turn(positive[0],'intent')),new RegExp(id));
+    reviewTask({op:'confirm',id,rev:current().rev});
+    for(const q of positive) assert.match(JSON.stringify(await turn(q,'intent')),new RegExp(id),q);
+    for(const q of negative) assert.doesNotMatch(JSON.stringify(await turn(q,'intent')),new RegExp(id),q);
+    reviewTask({op:'archive',id,rev:current().rev});
+  }
+  reviewTask({op:'restore',id:'sqlite',rev:original.rev});
   fs.unlinkSync(accessFile);
   assert.deepEqual(await turn(text),request('main',text));
   fs.writeFileSync(accessFile,'{"version":1,"manual":"true","providers":["test"]}');
